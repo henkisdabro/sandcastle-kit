@@ -13,17 +13,17 @@ import { KIT } from "./cli-spawn.ts";
 
 const dist = join(KIT, "node_modules", "@ai-hero", "sandcastle", "dist");
 
-/** The text of Sandcastle's `create`: from its declaration to the reuse path's return. */
+/** The text of Sandcastle's reuse path (`reuseCollidingWorktree`, which `create` reaches through `addOrReuseBranchWorktree`): from its declaration to its return. */
 const reusePath = (): string => {
   for (const file of readdirSync(dist).filter((f) => f.endsWith(".js"))) {
     const text = readFileSync(join(dist, file), "utf8");
-    const start = text.indexOf("var create = (repoDir, opts)");
+    const start = text.indexOf("var reuseCollidingWorktree = (");
     if (start === -1) continue;
     const end = text.indexOf("return { path: normalize(collision.path), branch };", start);
     assert.ok(end > start, `${file}: the reuse path no longer ends where this test looks; read it again and update the test`);
     return text.slice(start, end);
   }
-  throw new Error("Sandcastle's create was not found in its dist; read it again and update the test");
+  throw new Error("Sandcastle's reuseCollidingWorktree was not found in its dist; read it again and update the test");
 };
 
 test("opening a sandbox on the worktree the kit added never refreshes the branch from origin", () => {

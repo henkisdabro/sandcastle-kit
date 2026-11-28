@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { runKit } from "./cli-spawn.ts";
+import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-lean-preview-")));
 const root = join(dir, "project");
@@ -22,7 +23,7 @@ mkdirSync(bin);
 writeFileSync(
   join(bin, "docker"),
   `#!/bin/sh
-case "$*" in
+${UNWRAP_EXEC}case "$*" in
   *"--entrypoint sh"*) echo "WARN 0 MODULES shared" ;;
   *"sh -c git rev-parse HEAD") git -C "${root}" rev-parse main ;;
   *"timeout 60 sh"*) cat > /dev/null ;;

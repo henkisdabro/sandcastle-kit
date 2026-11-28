@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { runKit } from "./cli-spawn.ts";
+import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-cpus-commands-")));
 const bin = join(dir, "bin");
@@ -26,7 +27,7 @@ mkdirSync(bin);
 writeFileSync(
   join(bin, "docker"),
   `#!/bin/sh
-case "$1" in
+${UNWRAP_EXEC}case "$1" in
   info) echo "{\\"NCPU\\":$FAKE_NCPU,\\"MemTotal\\":17179869184}";;
   run) echo "$@" >> "$FAKE_DOCKER_LOG";;
 esac

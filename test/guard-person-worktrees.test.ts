@@ -56,6 +56,17 @@ test("a config.worktree added to your worktree's record mid-run stops the run, n
   assert.doesNotMatch(said, /touch owned/);
 });
 
+test("an empty config.worktree, which Sandcastle creates in every record at each sandbox open, passes in your worktree's and in one added mid-run", () => {
+  const { project, person } = repo();
+  const { record } = person("pr-fix");
+  const before = gitFingerprint(project);
+  writeFileSync(join(record, "config.worktree"), "");
+  writeFileSync(join(person("pr-other").record, "config.worktree"), "");
+  assert.doesNotThrow(() => assertGitUnchanged(project, before, "after #1"));
+  writeFileSync(join(record, "config.worktree"), "[core]\n\tfsmonitor = touch owned\n");
+  assert.match(stopMessage(project, before), /worktrees\/pr-fix\/config\.worktree added/);
+});
+
 test("a commondir of your worktree's record that changes or goes mid-run stops the run, naming it", () => {
   const { project, person } = repo();
   const { record, path } = person("pr-fix");

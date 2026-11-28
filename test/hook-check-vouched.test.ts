@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { quietly } from "./quiet.ts";
+import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-hook-vouched-")));
 process.env.XDG_CACHE_HOME = join(dir, "cache");
@@ -22,7 +23,7 @@ mkdirSync(bin);
 writeFileSync(
   join(bin, "docker"),
   `#!/bin/sh
-case "$*" in
+${UNWRAP_EXEC}case "$*" in
   *"--entrypoint sh"*)
     i=0
     while [ "$i" -lt "$SANDCASTLE_TEST_HOOKS" ]; do echo "WARN $i MODULES shared"; i=$((i + 1)); done ;;

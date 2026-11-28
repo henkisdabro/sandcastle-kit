@@ -14,6 +14,7 @@ import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { everyPidIsTheKit } from "./kit-process.ts";
 import { quietly } from "./quiet.ts";
+import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-verify-gate-only-")));
 process.env.XDG_CACHE_HOME = join(dir, "cache");
@@ -23,7 +24,7 @@ mkdirSync(bin);
 writeFileSync(
   join(bin, "docker"),
   `#!/bin/sh
-case "$*" in
+${UNWRAP_EXEC}case "$*" in
   *"sh -c git rev-parse HEAD") git -C "$SANDCASTLE_TEST_REPO" rev-parse main ;;
 esac
 exit 0

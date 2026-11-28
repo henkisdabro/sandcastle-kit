@@ -14,6 +14,12 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 - **The first start after this update takes the shared `.git`'s start record again, once**, since
   the record now holds `hook.*` keys: a line says so, and nothing is refused - unless the last run
   under the earlier kit did not end cleanly, when what that record holds is compared first.
+- **Built on Sandcastle 0.14.1** (from 0.14.0), with the kit's patch remade for it. In a sandbox,
+  every `config.worktree` is now read-only, so a setup step or gate that runs `git config
+  --worktree` or `git sparse-checkout` fails there; Sandcastle creates an empty `config.worktree`
+  in `.git/` and in each `.git/worktrees/<name>/` on your machine at each sandbox open, which the
+  kit reads as none. A ready hook that fails (the git identity or Codex login step) now stops the
+  sandbox's open with its command and error, where before the failure surfaced later.
 - **A run now refuses a `GH_TOKEN` that can push to the repository.** The check `sandcastle doctor
   --verify` made only on request (Contents: write) now runs at every run's start, before any
   sandbox. If doctor gives a FIX on `GH_TOKEN cannot push`, edit the token on GitHub to Issues: read
@@ -53,6 +59,9 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   and a `reference-transaction` one at every landing. A run now turns them all off on the host, and
   a `hook.*` key that changed between two runs is refused at the start like any other
   program-running key.
+- **Sandcastle 0.14.1's fixes reach the kit**: its own host git no longer runs a hook defined in
+  the repository's git config (git 2.54+), and a sandbox command whose `docker exec` was killed by
+  a signal reads as a failure rather than a success.
 - `sandcastle clean` no longer stops at the first ticket worktree git fails to remove (a stale
   `index.lock`, a busy directory): that worktree is left with git's reason and its branch, and the
   rest are cleaned, as scratch worktrees already were.

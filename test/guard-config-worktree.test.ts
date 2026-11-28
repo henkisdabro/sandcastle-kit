@@ -1,6 +1,7 @@
 // The shared-.git check covers the main worktree's `.git/config.worktree`, which git reads once
 // `extensions.worktreeConfig` is on: one created, changed or removed mid-run stops the run, naming the
-// file and its keys as a change to `.git/config` does.
+// file and its keys as a change to `.git/config` does. An empty one sets nothing and reads as none: Sandcastle
+// creates it at each sandbox open, to mount it read-only.
 //
 //   pnpm test:file test/guard-config-worktree.test.ts
 
@@ -38,11 +39,13 @@ test("a config.worktree created mid-run stops the run, naming the file and its k
   assert.doesNotMatch(said, /touch owned/);
 });
 
-test("an empty config.worktree created mid-run stops the run", () => {
+test("an empty config.worktree, which Sandcastle creates at each sandbox open, passes; a key written into it then stops the run", () => {
   const { project, file } = repo();
   const before = gitFingerprint(project);
   writeFileSync(file, "");
-  assert.match(stopMessage(project, before), /\.git\/config\.worktree changed while sandboxes ran.*created, with no key/);
+  assert.doesNotThrow(() => assertGitUnchanged(project, before, "after #1"));
+  writeFileSync(file, "[core]\n\tfsmonitor = touch owned\n");
+  assert.match(stopMessage(project, before), /In \.git\/config\.worktree: core\.fsmonitor added/);
 });
 
 test("a config.worktree present at the start and changed or removed mid-run stops the run", () => {

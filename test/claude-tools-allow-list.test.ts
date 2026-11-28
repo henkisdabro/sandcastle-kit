@@ -44,12 +44,12 @@ test("a kept agent or Codex skill adds no tool", () => {
   assert.deepEqual(toolsFor(["agent:reviewer", "codex-skill:verify"]), BASE_TOOLS);
 });
 
-// Sandcastle 0.14.0's command ends in " -p -"; its later releases drop that tail (upstream 7fdca8c6). Both shapes take the flag.
-const withoutTail = (command: string) => command.slice(0, -" -p -".length);
+// Sandcastle 0.14.0's command ends in " -p -"; 0.14.1 dropped that tail (upstream 7fdca8c6). Both shapes take the flag.
+const withTail = (command: string) => `${command} -p -`;
 
 test("--tools goes right after --output-format stream-json and nothing else changes, with or without the closing -p -", () => {
   for (const resume of [undefined, "session-1"]) {
-    for (const command of [built(resume).command, withoutTail(built(resume).command)]) {
+    for (const command of [built(resume).command, withTail(built(resume).command)]) {
       const out = withTools(command, BASE_TOOLS);
       assert.ok(out.includes(` --output-format stream-json --tools '${BASE}' `), out);
       assert.equal(out.replace(` --tools '${BASE}'`, ""), command);
@@ -70,7 +70,7 @@ test("the implementer's pass runs with the allow-list and auto memory off", () =
   const agent = implAgent();
   const printed = agent.buildPrintCommand({ prompt: "x", dangerouslySkipPermissions: true });
   assert.equal(toolsOf(printed.command), BASE);
-  assert.ok(printed.command.endsWith(" -p -"));
+  assert.ok(!/ -p( |$)/.test(printed.command), printed.command);
   assert.equal(printed.stdin, "x");
   assert.equal(agent.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
   configureTools(["skill:verify"]);

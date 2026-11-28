@@ -294,12 +294,12 @@ export const gitFingerprint = (project: Project, share?: Pick<Fingerprint, "bran
   const info = inside("info").filter((f) => !unwatched.has(f));
   // config.worktree: the main worktree's config, which git reads on top of `config` once
   // `extensions.worktreeConfig` is on (a sandbox can turn that on in `config`, itself watched, but a file
-  // already there waits for it). Listed only while it exists, so creating one, even an empty one, differs
-  // from its absence, which an empty file's hash would not.
+  // already there waits for it). Listed only while it holds something (`configWorktreeAt`), so one with content
+  // differs from its absence, which an empty file's hash would not.
   const worktreeConfigPath = join(dir, "config.worktree");
   // shallow and objects/info/alternates change which objects the host's git reads: a sandbox's history cut short, or
   // objects taken from a directory of its choosing. Absent reads as the hash of nothing, so a new one is a difference.
-  const paths = [join(dir, "config"), join(dir, "HEAD"), ...info, ...(existsSync(worktreeConfigPath) ? [worktreeConfigPath] : []), join(dir, "shallow"), join(dir, "objects", "info", "alternates")];
+  const paths = [join(dir, "config"), join(dir, "HEAD"), ...info, ...(configWorktreeAt(worktreeConfigPath) ? [worktreeConfigPath] : []), join(dir, "shallow"), join(dir, "objects", "info", "alternates")];
   const files: Record<string, string> = {};
   const modes: Record<string, string> = {};
   const hashOf = entryHash;
@@ -343,6 +343,18 @@ export const gitFingerprint = (project: Project, share?: Pick<Fingerprint, "bran
 // The files of a linked worktree's record that decide which config git reads there.
 const RECORD_FILES = ["commondir", "config.worktree", "gitdir"];
 
+// Whether a `config.worktree` is there for git to read. Sandcastle (0.14.1 on) creates an empty one in the common
+// directory and in every worktree record at each sandbox open, to mount it read-only, so an empty regular file sets
+// nothing and reads as absent: one that holds a key, or is anything but a regular file, still differs from none.
+const configWorktreeAt = (path: string) => {
+  const at = lstatSync(path, { throwIfNoEntry: false });
+  return !!at && !(at.isFile() && at.size === 0);
+};
+
+/** Whether `file` of the record at `record` is there, as the record checks read it: an empty `config.worktree` is not. */
+const recordFileAt = (record: string, file: string) =>
+  file === "config.worktree" ? configWorktreeAt(join(record, file)) : !!lstatSync(join(record, file), { throwIfNoEntry: false });
+
 /**
  * Whether the record `name` is one the kit made for a sandbox: a kit name whose `gitdir` sits under the project's
  * `.sandcastle/worktrees/`. Those keep their own checks (`rewrittenWorktrees`, `assertWorktreeRecords`).
@@ -360,7 +372,7 @@ const kitRecord = (project: Project, records: string, name: string): boolean => 
 /**
  * The records of worktrees a person made by hand beside a run (`git worktree add` for a pull request's branch, say), by
  * name: `.` is the record itself (a directory, else its kind), then the content of each of `commondir`,
- * `config.worktree` and `gitdir` that exists. A file that is absent has no key, so creating one differs from its absence.
+ * `config.worktree` and `gitdir` that exists (`recordFileAt`). A file that is absent has no key, so creating one differs from its absence.
  * A sandbox that changes one makes the person's next git command in that worktree read config no check has seen.
  */
 const personRecords = (project: Project, common: string): Fingerprint["records"] => {
@@ -379,7 +391,7 @@ const personRecord = (project: Project, records: string, name: string): Record<s
   if (kitRecord(project, records, name)) return undefined;
   const record = join(records, name);
   const files: Record<string, string> = { ".": entryHash(record) };
-  for (const file of RECORD_FILES) if (lstatSync(join(record, file), { throwIfNoEntry: false })) files[file] = entryHash(join(record, file));
+  for (const file of RECORD_FILES) if (recordFileAt(record, file)) files[file] = entryHash(join(record, file));
   return files;
 };
 
@@ -411,7 +423,7 @@ const recordChanges = (project: Project, before: Fingerprint["records"], now: Fi
         const text = lstatSync(commondir, { throwIfNoEntry: false })?.isFile() ? readFileSync(commondir, "utf8").replace(/[\r\n]+$/, "") : undefined;
         if (!lstatSync(record).isDirectory()) problem = `${shown(".")} is not a directory`;
         else if (text !== "../..") problem = `${shown("commondir")} is ${text === undefined ? "missing" : "not ../.."}, which git writes`;
-        else if (lstatSync(join(record, "config.worktree"), { throwIfNoEntry: false })) problem = `${shown("config.worktree")} added`;
+        else if (configWorktreeAt(join(record, "config.worktree"))) problem = `${shown("config.worktree")} added`;
       } catch {
         problem = `${shown(".")} cannot be read`;
       }
@@ -1240,7 +1252,7 @@ const recordProblem = (project: Project, path: string): string | undefined => {
   // file at all git takes the record itself for the common directory, and would read a `config` the sandbox put there.
   const commondir = join(record, "commondir");
   if (!entry(commondir)?.isFile() || readFileSync(commondir, "utf8").replace(/[\r\n]+$/, "") !== "../..") return `${shown}/commondir no longer names the shared .git (git writes ../..)`;
-  if (entry(join(record, "config.worktree"))) return `${shown}/config.worktree exists, which git reads as that worktree's config`;
+  if (configWorktreeAt(join(record, "config.worktree"))) return `${shown}/config.worktree exists, which git reads as that worktree's config`;
   return undefined;
 };
 
