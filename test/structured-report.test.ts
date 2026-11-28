@@ -163,7 +163,7 @@ test("a normal schema-validated pass: the reply keeps the completion signal and 
   const raw: string[] = [];
   try {
     const r = await silent(() => passOf(fake, agent, (l) => raw.push(l)));
-    assert.match(fake.commands[0], /^export CLAUDE_CODE_DISABLE_AUTO_MEMORY='1'; claude --print --verbose .* --json-schema '.*' -p -$/, "the flag rides on the kit's own command: no change to the dependency");
+    assert.match(fake.commands[0], /^export CLAUDE_CODE_DISABLE_AUTO_MEMORY='1'; claude --print --verbose .* --json-schema '.*' --tools /, "the flag rides on the kit's own command: no change to the dependency");
     assert.match(fake.commands[0], /--tools 'Bash,Read,Edit,Write,TaskStop'/, "the kit's tool cut is kept");
     assert.equal(r.completionSignal, SIGNAL);
     assert.equal(r.stdout, REPLY, "the pass's result is the text reply; structured_output is not in it");

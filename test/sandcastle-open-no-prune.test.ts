@@ -13,25 +13,26 @@ import { KIT } from "./cli-spawn.ts";
 
 const dist = join(KIT, "node_modules", "@ai-hero", "sandcastle", "dist");
 
-/** The text of Sandcastle's `createSandbox`: from its declaration to the first call of `create`. */
+/** The text of Sandcastle's `setUpWorktreeSandbox`, which `createSandbox` opens with: from its declaration to the first call of `create`. */
 const openPath = (): string => {
   for (const file of readdirSync(dist).filter((f) => f.endsWith(".js"))) {
     const text = readFileSync(join(dist, file), "utf8");
-    const start = text.indexOf("var createSandbox = async (options) =>");
+    const start = text.indexOf("var setUpWorktreeSandbox = (");
     if (start === -1) continue;
+    assert.match(text, /var createSandbox = async \(options\) =>[\s\S]*?setUpWorktreeSandbox\(/, `${file}: createSandbox no longer opens with setUpWorktreeSandbox; read it again and update the test`);
     const end = text.indexOf("yield* create(", start);
-    assert.ok(end > start, `${file}: createSandbox no longer calls create where this test looks; read it again and update the test`);
+    assert.ok(end > start, `${file}: setUpWorktreeSandbox no longer calls create where this test looks; read it again and update the test`);
     return text.slice(start, end);
   }
-  throw new Error("Sandcastle's createSandbox was not found in its dist; read it again and update the test");
+  throw new Error("Sandcastle's setUpWorktreeSandbox was not found in its dist; read it again and update the test");
 };
 
 test("opening a sandbox never prunes worktrees in Sandcastle's own code, outside the host-git mutex", () => {
   const code = openPath();
-  assert.match(code, /resolveCwd/, "the slice is Sandcastle's createSandbox");
+  assert.match(code, /resolveCwd/, "the slice is Sandcastle's setUpWorktreeSandbox");
   assert.doesNotMatch(
     code,
     /pruneStale\s*\(/,
-    "createSandbox calls pruneStale: the pnpm patch for #711 is not applied (run pnpm install, and re-make the patch on an upgrade)",
+    "setUpWorktreeSandbox calls pruneStale: the pnpm patch for #711 is not applied (run pnpm install, and re-make the patch on an upgrade)",
   );
 });

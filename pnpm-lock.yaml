@@ -163,15 +163,15 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@ai-hero/sandcastle@0.14.0': 50601f0de2298721ba5043422a06d2fbc6f0e449fe44f478b58c787db2df6f1c
+  '@ai-hero/sandcastle@0.14.1': ec993e56493182476dcdb26b2c1a4843e73a22b2843b9afd5f58cb9cb696fc14
 
 importers:
 
   .:
     dependencies:
       '@ai-hero/sandcastle':
-        specifier: 0.14.0
-        version: 0.14.0(patch_hash=50601f0de2298721ba5043422a06d2fbc6f0e449fe44f478b58c787db2df6f1c)
+        specifier: 0.14.1
+        version: 0.14.1(patch_hash=ec993e56493182476dcdb26b2c1a4843e73a22b2843b9afd5f58cb9cb696fc14)
     devDependencies:
       '@types/node':
         specifier: ^24.19.2
@@ -185,8 +185,8 @@ importers:
 
 packages:
 
-  '@ai-hero/sandcastle@0.14.0':
-    resolution: {integrity: sha512-s9B/23nPWL6y2sZkVxksqTge0MqGWr2HtjneGDf/V1npReiqDRlUJUvQ4+7K0oWORLqgHU5wLK0pfukg+UqTqQ==}
+  '@ai-hero/sandcastle@0.14.1':
+    resolution: {integrity: sha512-csoQifVKr5W31+fQ+j+PTfhp0RAYP17GEh0Tl6MtDqp5cB4iZ8FJx6Fxys/UYpW+5oIdjEs99BlzdF6K2A/ekQ==}
     hasBin: true
     peerDependencies:
       '@daytona/sdk': '>=0.164.0 <1.0.0'
@@ -335,6 +335,9 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
+
+  '@standard-schema/spec@1.1.0':
+    resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
   '@types/node@24.19.2':
     resolution: {integrity: sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ==}
@@ -494,9 +497,10 @@ packages:
 
 snapshots:
 
-  '@ai-hero/sandcastle@0.14.0(patch_hash=50601f0de2298721ba5043422a06d2fbc6f0e449fe44f478b58c787db2df6f1c)':
+  '@ai-hero/sandcastle@0.14.1(patch_hash=ec993e56493182476dcdb26b2c1a4843e73a22b2843b9afd5f58cb9cb696fc14)':
     dependencies:
       '@clack/prompts': 1.8.1
+      '@standard-schema/spec': 1.1.0
 
   '@clack/core@1.5.1':
     dependencies:
@@ -566,6 +570,8 @@ snapshots:
 
   '@oxlint/binding-win32-x64-msvc@1.92.0':
     optional: true
+
+  '@standard-schema/spec@1.1.0': {}
 
   '@types/node@24.19.2':
     dependencies:

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { quietly } from "./quiet.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 const TMP = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-base-gates-leftovers-")));
 process.env.XDG_CACHE_HOME = join(TMP, "cache");
@@ -25,8 +26,7 @@ const DOCKER = join(TMP, "docker");
 mkdirSync(DOCKER, { recursive: true });
 writeFileSync(
   join(DOCKER, "docker"),
-  `#!/bin/sh
-case "$1" in
+  `${FAKE_DOCKER_HEAD}case "$1" in
   run) while [ $# -gt 0 ]; do [ "$1" = "--name" ] && echo "$2" > "$FAKE_DOCKER/name"; shift; done ;;
   ps) case "$2" in -aq) cat "$FAKE_DOCKER/name" 2>/dev/null ;; esac ;;
   exec)

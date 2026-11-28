@@ -61,7 +61,7 @@ const quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 test("with REPORT_SCHEMA=0, a Claude pass's command is what it was", () => {
   const { command } = off.implAgent().buildPrintCommand(options);
-  assert.equal(command, "claude --print --verbose --dangerously-skip-permissions --output-format stream-json --tools 'Bash,Read,Edit,Write,TaskStop' --model 'claude-sonnet-5-5' --effort high -p -");
+  assert.equal(command, "claude --print --verbose --dangerously-skip-permissions --output-format stream-json --tools 'Bash,Read,Edit,Write,TaskStop' --model 'claude-sonnet-5-5' --effort high");
   assert.equal(passReport(off.implAgent()), undefined);
   assert.equal(off.REPORT_SCHEMA, false);
 });

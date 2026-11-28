@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { quietly } from "./quiet.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 // Before the kit's modules load: they read these once. The machine-wide slots live under the cache dir.
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-base-recorded-")));
@@ -22,8 +23,7 @@ mkdirSync(bin);
 // A sandbox is cut from the project's main: `git rev-parse HEAD` in it names that commit. A gate whose command is `check-red` is red while the project has a `.red` file.
 writeFileSync(
   join(bin, "docker"),
-  `#!/bin/sh
-case "$*" in
+  `${FAKE_DOCKER_HEAD}case "$*" in
   *"sh -c git rev-parse HEAD") git -C "$SANDCASTLE_TEST_REPO" rev-parse main ;;
   *"sh -c 'check-red'") [ -e "$SANDCASTLE_TEST_REPO/.red" ] && exit 7 ;;
   *"git hook run"*) [ -e "$SANDCASTLE_TEST_REPO/.hookred" ] && { echo "@@hook pre-commit fail"; echo "needs a tool the image lacks"; }; echo probed >> "$SANDCASTLE_TEST_REPO/.probed" ;;

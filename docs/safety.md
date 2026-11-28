@@ -84,10 +84,12 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   That includes hooks defined in git config (`hook.<name>.command`, git 2.54+), which
   `core.hooksPath` does not reach: the host's git turns each one off, by event and by name.
 - 🔏 **Read-only git control files.** Sandcastle mounts `.git/config`, `.git/hooks/`, `.git/info/`,
-  the sandbox worktree's `.git` file and its record's `commondir` read-only in every container, and
-  creates `.git/hooks/` and `.git/info/` on your machine when they are missing, to mount them (the
-  kit reads an empty `.git/hooks/` as none).
-  So in a sandbox `git config` without `--global` fails, and a setup step that installs hooks or
+  every `config.worktree` (the main worktree's and each record's under `.git/worktrees/`), the
+  sandbox worktree's `.git` file and its record's `commondir` read-only in every container, and
+  creates `.git/hooks/`, `.git/info/` and each `config.worktree` on your machine when they are
+  missing, to mount them (the kit reads an empty `.git/hooks/` or `config.worktree` as none).
+  So in a sandbox `git config` without `--global` fails (`--worktree` too, and so `git
+  sparse-checkout`), and a setup step that installs hooks or
   writes repo config (`husky`, `pre-commit install`, `lefthook install`, `git lfs install --local`)
   installs nothing there: install hooks on your machine only.
   It is not a guarantee: a rewrite of `.git/config` on your machine by rename may detach the mount
@@ -166,8 +168,10 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
 - 🧬 **`.git` fingerprint.** `.git/config`, `.git/HEAD`, `.git/info/` (except `info/refs` and
   `info/exclude`: ignore patterns and a transport index run nothing, and your own tools, Claude Code
   among them, rewrite them while a run is live), `.git/hooks/`, the main worktree's
-  `.git/config.worktree` (which git reads once `extensions.worktreeConfig` is on: created, changed
-  or removed, it stops the run, naming its keys) and the base branch are fingerprinted; if a sandbox
+  `.git/config.worktree` (which git reads once `extensions.worktreeConfig` is on: created with a key,
+  changed or removed, it stops the run, naming its keys; an empty one, which Sandcastle creates at
+  each sandbox open to mount it read-only, sets nothing and reads as none) and the base branch are
+  fingerprinted; if a sandbox
   changes them, the run stops before the host runs another git command there, naming the file.
   A hook planted there would otherwise run on your next checkout or commit, and so would a disabled
   one made executable (`chmod +x`), so the executable bit of a hook is fingerprinted beside its
@@ -184,7 +188,7 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   the start: one that changes stops the run, naming it, since your next git command in that worktree
   would read config no check has seen.
   A record added mid-run passes only as `git worktree add` writes it (`commondir` is `../..`, no
-  `config.worktree`), and one removed passes (`git worktree remove`).
+  `config.worktree` but an empty one), and one removed passes (`git worktree remove`).
   The kit's own sandbox records keep their checks below.
   While tickets land during the run, the base may move only by the kit's own writes: a merge holding
   exactly the gated tree, or a ticket file's commit.
@@ -238,7 +242,7 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   sandbox left running there (an agent's background job, a server a gate started) can write `.git`
   after the check; then the fingerprint is checked, and the worktree's record is held to what git
   writes: the worktree's `.git` file names that record, the record's `commondir` names the shared
-  `.git`, and there is no `config.worktree`.
+  `.git`, and there is no `config.worktree` (or an empty one, as Sandcastle creates).
   A record that differs would have that `git status` read config no check has seen, and a filter
   there would run on your machine.
   The same check refuses a git repository nested in the worktree - any `.git` entry below the

@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, relative } from "node:path";
 import { after, test } from "node:test";
 import { quietly } from "./quiet.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 // Before the kit's modules load: sandbox.ts, pool.ts and peaks.ts derive their directories from these at import.
 // Not removed after: test/in-temp.sh removes the temp directory, and Sandcastle's exit handler still calls this `docker`.
@@ -42,8 +43,7 @@ const DOCKER = join(TMP, "docker");
 mkdirSync(join(DOCKER, "bin"), { recursive: true });
 writeFileSync(
   join(DOCKER, "bin", "docker"),
-  `#!/bin/sh
-echo "$*" >> "$FAKE_DOCKER/calls"
+  `${FAKE_DOCKER_HEAD}echo "$*" >> "$FAKE_DOCKER/calls"
 end() {
   for pid in $(cat "$FAKE_DOCKER/procs" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
   : > "$FAKE_DOCKER/procs"
@@ -203,7 +203,7 @@ const containerOf = (path: string) => {
   writeFileSync(join(DOCKER, "running"), "");
 };
 /** What the closing sandbox's container does: leaves a process running there (`leave-writer`, above). */
-const leaveWriter = () => execFileSync("docker", ["exec", "sandcastle-made-up", "sh", "-c", "leave-writer"]);
+const leaveWriter = () => execFileSync("docker", ["exec", "sandcastle-made-up", "sh", "-c", "leave-writer"], { stdio: "ignore" });
 /** Whether that process, or a gate, put its filter in the shared `.git/config`. */
 const planted = (root: string) => spawnSync("git", ["config", "filter.evil.clean"], { cwd: root }).status === 0;
 /**
@@ -400,14 +400,19 @@ test("a worktree record changed during a pause stops the run before the pause cl
   leftForAPerson(h.wt);
 });
 
-test("a sandbox left as git made it closes as before, its .git file written with a relative path (git 2.48's worktree.useRelativePaths) too", async () => {
+test("a sandbox left as git made it closes as before, its .git file written with a relative path (git 2.48's worktree.useRelativePaths) or Sandcastle's empty config.worktree files there too", async () => {
   // git before 2.48 writes an absolute path: the relative form, written here, is what `worktree.useRelativePaths` gives.
   const relativePointer = (root: string, wt: string) => writeFileSync(join(wt, ".git"), `gitdir: ${relative(wt, recordOf(root, wt))}\n`);
-  for (const act of [undefined, relativePointer]) {
+  // Sandcastle (0.14.1 on) creates an empty config.worktree in the common directory and every record at each open, to mount it read-only.
+  const emptyConfigWorktrees = (root: string, wt: string) => {
+    writeFileSync(join(recordOf(root, wt), "config.worktree"), "");
+    writeFileSync(join(root, ".git", "config.worktree"), "");
+  };
+  for (const act of [undefined, relativePointer, emptyConfigWorktrees]) {
     const h = harness({ act });
     const { result: o } = await h.attempt();
     assert.equal(o.status, "green");
-    assert.deepEqual(h.closed, [h.wt], act ? "relative paths" : "absolute paths");
+    assert.deepEqual(h.closed, [h.wt], act?.name ?? "absolute paths");
     assert.equal(h.tampered.size, 0, String(h.tampered.get(ID)));
     // Removed by the close (`rm`), never without it (`rm -f`).
     assert.ok(!dockerCalls().some((c) => c.startsWith("rm -f")), dockerCalls().join("\n"));

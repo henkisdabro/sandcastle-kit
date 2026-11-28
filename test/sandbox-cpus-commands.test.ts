@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { runKit } from "./cli-spawn.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-cpus-commands-")));
 const bin = join(dir, "bin");
@@ -25,8 +26,7 @@ mkdirSync(bin);
 // Each `run` is one line in the log: the container's start is the one that names it.
 writeFileSync(
   join(bin, "docker"),
-  `#!/bin/sh
-case "$1" in
+  `${FAKE_DOCKER_HEAD}case "$1" in
   info) echo "{\\"NCPU\\":$FAKE_NCPU,\\"MemTotal\\":17179869184}";;
   run) echo "$@" >> "$FAKE_DOCKER_LOG";;
 esac

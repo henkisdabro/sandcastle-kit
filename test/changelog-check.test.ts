@@ -53,7 +53,7 @@ test("a changelog edit to a released section alone does not count", (t) => {
 });
 
 test("the manifest, lockfile, pnpm settings and the Sandcastle patch are shipped: a dependency bump needs a line", (t) => {
-  for (const path of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "patches/@ai-hero__sandcastle@0.14.0.patch"]) {
+  for (const path of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "patches/@ai-hero__sandcastle@0.14.1.patch"]) {
     const r = repo(t);
     r.commit({ [path]: "x\n" });
     const result = r.check();

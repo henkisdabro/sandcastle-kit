@@ -13,12 +13,13 @@ import { delimiter, dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { quietly } from "./quiet.ts";
 import { cache, cleanup, sleep, tix, until } from "./pool-sim.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 // pool-sim has pointed the cache and config directories at temp ones; the fake docker and the credentials go there.
 const config = process.env.XDG_CONFIG_HOME!;
 const bin = join(cache, "bin");
 mkdirSync(bin);
-writeFileSync(join(bin, "docker"), "#!/bin/sh\nexit 0\n");
+writeFileSync(join(bin, "docker"), `${FAKE_DOCKER_HEAD}exit 0\n`);
 chmodSync(join(bin, "docker"), 0o755);
 process.env.PATH = [bin, dirname(process.execPath), process.env.PATH].join(delimiter);
 // Made-up credentials: a sandbox's environment needs them, and the fake docker never reads them.

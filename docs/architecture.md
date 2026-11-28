@@ -1825,7 +1825,7 @@ A change to the base or an agent branch since that reading stops the open too, a
 check. `test/guard-before-open.test.ts` plants a smudge filter and its attribute between two opens
 at each site and holds that the second open never happens and the filter never runs.
 
-**`@ai-hero/sandcastle` is a patched dependency** (`patches/@ai-hero__sandcastle@0.14.0.patch`,
+**`@ai-hero/sandcastle` is a patched dependency** (`patches/@ai-hero__sandcastle@0.14.1.patch`,
 `patchedDependencies` in `pnpm-workspace.yaml`): the kit adds each ticket's worktree itself, under
 the host-git mutex, so Sandcastle's `create` always takes its reuse path, which unpatched ends in
 `fastForwardFromOrigin` - a host `git fetch origin <branch>` and an `--ff-only` merge outside the
@@ -1852,9 +1852,10 @@ does for the origin refresh; `test/sandbox-open-serialised.test.ts` drives the k
 The patch also raises `PROMPT_EXPANSION_TIMEOUT_MS` from 30 s to 120 s, so `gh-retry.sh`'s waits can
 ride out a GitHub 5xx that lasts a minute; `test/gh-retry.test.ts` holds the constant above the
 script's waits.
-On 0.14.0 the first change replaces the else arm of a ternary in `create`
-(`dirty ? warn : fastForwardFromOrigin(...)` becomes `dirty ? warn : Effect_exports.void`); upstream's
-unreleased reshaping of `createSandbox` moves the `pruneStale` hunk again on the next bump.
+On 0.14.1 the first change replaces the else arm of a ternary in `reuseCollidingWorktree`, which
+`create` reaches through `addOrReuseBranchWorktree` (`dirty ? warn : fastForwardFromOrigin(...)`
+becomes `dirty ? warn : Effect_exports.void`), and the `pruneStale` call goes from
+`setUpWorktreeSandbox`, which `createSandbox` opens with.
 A fourth change empties the `.sandcastle/.env` merge in `startSandboxOnWorktree`, the container start
 `createSandbox` makes: unpatched, Sandcastle put every key of that file into each container's
 environment under the kit's own, so a gate-only sandbox got the project's tokens past the allowlist
@@ -1911,6 +1912,11 @@ remote helpers turned off, `GIT_DIR` pinned, `PATH` entries inside the repo drop
 restricted, refusing (`Refusing to run git on the host`) a worktree whose `.git` file does not lead
 to the project's.
 It trusts command-scope config, so the kit's pins (`GIT_CONFIG_*`) survive.
+From 0.14.1 its host git also turns off each config-defined hook (`hook.<name>.command`, git 2.54+)
+the repository defines, and it mounts `config.worktree` read-only too, in the common directory and in
+every record under `worktrees/`, creating an empty one where there is none at each sandbox open.
+The kit's checks therefore read an empty regular `config.worktree` as absent (`configWorktreeAt`,
+`src/guard.ts`): it sets nothing, and one that holds a key still stops the run.
 None of it replaces the kit's guard: a host-side rewrite of `.git/config` by rename may detach the
 read-only mount in a live container, the rest of `.git` (refs, objects, `modules/`, the person's own
 worktree records) stays writable, and the kit's own host git runs outside Sandcastle's hardening.

@@ -1,8 +1,8 @@
 // What the kit relies on in the installed @ai-hero/sandcastle, read from its `dist` (and its own claudeCode), so a bump
 // fails here, by name, where behaviour moved - not as every Claude pass failing at once in a run. Each failure message
-// says what changed and what in the kit to look at. Holds Sandcastle 0.14.0; the next releases are known to move the
-// command's tail (upstream 7fdca8c6), the ready hooks' exit status (upstream eb8c793b) and a signal-killed command's exit
-// (upstream 676c8c5f, 66eb8f1f). No Docker, no model.
+// says what changed and what in the kit to look at. Holds Sandcastle 0.14.1, which dropped the command's ` -p -` tail
+// (upstream 7fdca8c6), rejects an open on a failed ready hook (upstream eb8c793b) and reports a signal-killed command
+// as a failure (upstream 676c8c5f, 66eb8f1f). No Docker, no model.
 //
 //   pnpm test:file test/sandcastle-contract.test.ts
 
@@ -40,13 +40,11 @@ test("the claude command carries --output-format stream-json, where withTools an
   assert.match(command, /^claude .* --output-format stream-json /);
 });
 
-test("the claude command still ends in ' -p -' (0.14.0); a release that drops it fails here", () => {
-  const { command } = claudeCode("claude-sonnet-5-5", { effort: "high", captureSessions: false }).buildPrintCommand({ prompt: "x", dangerouslySkipPermissions: true });
-  assert.ok(
-    command.endsWith(" -p -"),
-    `Sandcastle ${pkg.version}'s claude command no longer ends in " -p -" (upstream 7fdca8c6). withTools / withSchema take both shapes; ` +
-      `check the prompt still reaches claude on stdin, then make this test hold the new tail. Command: ${command}`,
-  );
+test("the claude command runs --print with the prompt on stdin and no ' -p -' tail (0.14.1)", () => {
+  const { command, stdin } = claudeCode("claude-sonnet-5-5", { effort: "high", captureSessions: false }).buildPrintCommand({ prompt: "the prompt", dangerouslySkipPermissions: true });
+  assert.equal(stdin, "the prompt", `Sandcastle ${pkg.version} no longer hands the prompt to claude on stdin - check how a pass's prompt reaches it. Command: ${command}`);
+  assert.match(command, /^claude --print /, `Sandcastle ${pkg.version}'s claude command no longer starts with "claude --print". Command: ${command}`);
+  assert.doesNotMatch(command, / -p( |$)/, `Sandcastle ${pkg.version}'s claude command carries " -p" again: withTools / withSchema (src/agents.ts) take it only at the end; check them`);
 });
 
 test("the agent provider's env is put on its command as exports (withAgentEnv), outside the kit's own wrapper", () => {
@@ -66,25 +64,24 @@ test("the agent provider's env is put on its command as exports (withAgentEnv), 
   assert.match(index, /const provider = withAgentEnv\(runOptions\.agent, ctx\.sandboxProviderEnv\);/, `Sandcastle ${pkg.version}: a sandbox's run no longer wraps the agent in withAgentEnv`);
 });
 
-test("a ready hook's exit status is ignored, so the kit's setup hook records its own (setupHook, src/sandbox.ts)", () => {
+test("a ready hook that exits non-zero rejects the open, so the kit's setup hook exits 0 and records its own outcome", () => {
   // Every place that runs the sandbox ready hooks: from their list to the `Effect.all` that awaits them.
   const blocks = [...index.matchAll(/const sandboxOnReady = hooks\?\.sandbox\?\.onSandboxReady \?\? \[\];[\s\S]*?concurrency: "unbounded"/g)].map((m) => m[0]);
   assert.ok(
     blocks.length > 0,
     `Sandcastle ${pkg.version}: the ready hooks' block in dist/index.js no longer has the shape this test reads - the source ` +
       `moved, which is not yet a change of behaviour. Find where onSandboxReady hooks run (\`grep -n onSandboxReady\` in dist), ` +
-      `check they are still run as their command with the exit status ignored (the kit's setupHook, src/sandbox.ts, exits 0 ` +
-      `either way), and make this test read the new shape.`,
+      `check how their exit status is read (the kit's setupHook, src/sandbox.ts, exits 0 either way), and make this test read the new shape.`,
   );
   for (const block of blocks) {
-    assert.match(block, /sandbox\d?\.exec\(hook\.command,/, `Sandcastle ${pkg.version}: a ready hook is no longer run as its command - check setupHook (src/sandbox.ts)`);
-    assert.ok(
-      !/exitCode/.test(block),
-      `Sandcastle ${pkg.version} now reads a ready hook's exit status (upstream eb8c793b: a non-zero one rejects createSandbox). ` +
-        `The kit's setup hook always exits 0 and the kit reads its record (setupHook, assertSetup, setupFailure in src/sandbox.ts), ` +
-        `so the outcome stays the kit's; check the kit's other ready hooks (git identity, Codex auth) exit 0, then update this test.`,
+    assert.match(
+      block,
+      /execOk\(sandbox\d?, hook\.command,/,
+      `Sandcastle ${pkg.version} no longer runs a ready hook through execOk (a non-zero exit rejects createSandbox). If it ignores the ` +
+        `status again, a failed git identity or Codex auth hook (sandboxConfig, src/sandbox.ts) goes unseen until a later step: check them, then update this test.`,
     );
   }
+  assert.match(all, /var execOk = [\s\S]*?result\.exitCode === 0 \? Effect_exports\.succeed/, `Sandcastle ${pkg.version}: execOk no longer fails on a non-zero exit - update this test`);
 });
 
 test("an agent's failure reads as agentFailure parses it: 'exited with code N:' or 'reported an error:', the cause on the next line", () => {
@@ -94,13 +91,12 @@ test("an agent's failure reads as agentFailure parses it: 'exited with code N:' 
   }
 });
 
-test("the docker sandbox's exec reports a command killed by a signal as exit 0 (`code ?? 0`)", () => {
-  const exits = [...dockerChunk.matchAll(/exitCode: code \?\? 0/g)].length;
-  assert.ok(
-    exits > 0 && !/__SANDCASTLE_EXIT_STATUS/.test(all),
-    `Sandcastle ${pkg.version} changed how exec reports a command with no exit code (upstream 676c8c5f, 66eb8f1f: a signal is a ` +
-      `failure, and every command runs in a subshell that prints __SANDCASTLE_EXIT_STATUS=<n> as its last stderr line). ` +
-      `Check what reads exec's stderr or exit status: gate output and timeouts (execGate, src/worktree-lock.ts; failingTests, src/gates.ts), ` +
-      `the git-hook probe and the setup record (src/gates.ts, src/sandbox.ts); then update this test.`,
-  );
+test("the docker sandbox's exec reports the command's own exit status, and a signal-killed engine CLI as a failure", () => {
+  // Each command runs in a subshell that prints __SANDCASTLE_EXIT_STATUS=<n> as its last stderr line, which exec strips;
+  // without that line (the engine CLI was killed) the exit is the CLI's code, or 1 for none or 0. A gate that `timeout`
+  // kills still reads 124 or 137, and an out-of-memory kill 137.
+  const look = "check what reads exec's exit status and stderr - execGate (src/worktree-lock.ts), failingTests and the git-hook probe (src/gates.ts), the setup record (src/sandbox.ts) - then update this test";
+  assert.match(dockerChunk, /shellArgsReportingExit\(command\)/, `Sandcastle ${pkg.version}: docker's exec no longer wraps the command to report its exit; ${look}`);
+  assert.match(all, /cliCode === null \|\| cliCode === 0 \? 1/, `Sandcastle ${pkg.version} changed how exec reports a command with no exit status; ${look}`);
+  assert.match(all, /stderr: stderr\.slice\(0, match\.index\)/, `Sandcastle ${pkg.version} no longer strips its exit line from stderr; ${look}`);
 });

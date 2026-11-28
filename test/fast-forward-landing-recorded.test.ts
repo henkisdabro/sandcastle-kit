@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { quietly } from "./quiet.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 // Before the kit's modules load: they read these once. The machine-wide slots live under the cache dir.
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-ff-recorded-")));
@@ -22,8 +23,7 @@ mkdirSync(bin);
 // A sandbox is cut from the project's main. The git-hook probe leaves a `.probed` file in the project.
 writeFileSync(
   join(bin, "docker"),
-  `#!/bin/sh
-case "$*" in
+  `${FAKE_DOCKER_HEAD}case "$*" in
   *"sh -c git rev-parse HEAD") git -C "$SANDCASTLE_TEST_REPO" rev-parse main ;;
   *"git hook run"*) echo probed >> "$SANDCASTLE_TEST_REPO/.probed" ;;
 esac

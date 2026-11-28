@@ -7,4 +7,4 @@ allowBuilds:
 # It also stops Sandcastle forwarding every key of .sandcastle/.env into each container, past the
 # kit's allowlisted sandbox environment (#996).
 patchedDependencies:
-  '@ai-hero/sandcastle@0.14.0': patches/@ai-hero__sandcastle@0.14.0.patch
+  '@ai-hero/sandcastle@0.14.1': patches/@ai-hero__sandcastle@0.14.1.patch

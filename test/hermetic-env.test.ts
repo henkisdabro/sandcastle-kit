@@ -13,6 +13,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { KIT, runNode } from "./cli-spawn.ts";
 import { scrubs } from "./hermetic-env.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 const dir = mkdtempSync(join(realpathSync(tmpdir()), "sandcastle-hermetic-env-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -47,7 +48,7 @@ test("a test that runs `docker` gets one that lists nothing, never the machine's
   assert.deepEqual([ps.error, ps.status, ps.stdout, ps.stderr], [undefined, 0, "", ""]);
   const dockerDirs = process.env.PATH!.split(delimiter).filter((d) => existsSync(join(d, "docker")));
   assert.equal(dockerDirs[0], process.env.SANDCASTLE_TEST_NO_DOCKER_DIR, "the no-op docker is the first docker on PATH");
-  assert.equal(readFileSync(join(dockerDirs[0]!, "docker"), "utf8"), "#!/bin/sh\nexit 0\n");
+  assert.equal(readFileSync(join(dockerDirs[0]!, "docker"), "utf8"), `${FAKE_DOCKER_HEAD}exit 0\n`);
   // After the node directory, so the order the test above holds stays.
   assert.equal(process.env.PATH!.split(delimiter)[1], dockerDirs[0]);
 });

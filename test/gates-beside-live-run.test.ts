@@ -12,6 +12,7 @@ import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { runKit } from "./cli-spawn.ts";
 import { kitLikeProcess } from "./kit-process.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-gates-live-")));
 const root = join(dir, "project");
@@ -20,8 +21,7 @@ const dockerLog = join(dir, "docker.log");
 mkdirSync(bin);
 writeFileSync(
   join(bin, "docker"),
-  `#!/bin/sh
-echo "$*" >> "${dockerLog}"
+  `${FAKE_DOCKER_HEAD}echo "$*" >> "${dockerLog}"
 case "$*" in
   *"sh -c git rev-parse HEAD") git -C "${root}" rev-parse main ;;
 esac
