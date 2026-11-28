@@ -56,6 +56,9 @@ export default {
   // Paths a branch may not change and still land by itself, on top of the kit's own list.
   // protectedPaths: ["migrations/"],
 
+  // The root dot hold would keep a lint-config ticket for a hand merge; the lint gate checks it.
+  unheldPaths: [".oxlintrc.json"],
+
   rules: ".sandcastle/rules.md",
 
   // rules.md keeps agents out of CHANGELOG.md: they give each line in a <changelog> tag instead,
