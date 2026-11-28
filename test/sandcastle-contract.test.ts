@@ -44,7 +44,7 @@ test("the claude command runs --print with the prompt on stdin and no ' -p -' ta
   const { command, stdin } = claudeCode("claude-sonnet-5-5", { effort: "high", captureSessions: false }).buildPrintCommand({ prompt: "the prompt", dangerouslySkipPermissions: true });
   assert.equal(stdin, "the prompt", `Sandcastle ${pkg.version} no longer hands the prompt to claude on stdin - check how a pass's prompt reaches it. Command: ${command}`);
   assert.match(command, /^claude --print /, `Sandcastle ${pkg.version}'s claude command no longer starts with "claude --print". Command: ${command}`);
-  assert.ok(!/ -p( |$)/.test(command), `Sandcastle ${pkg.version}'s claude command carries " -p" again: withTools / withSchema (src/agents.ts) take it only at the end; check them. Command: ${command}`);
+  assert.doesNotMatch(command, / -p( |$)/, `Sandcastle ${pkg.version}'s claude command carries " -p" again: withTools / withSchema (src/agents.ts) take it only at the end; check them`);
 });
 
 test("the agent provider's env is put on its command as exports (withAgentEnv), outside the kit's own wrapper", () => {
@@ -94,14 +94,9 @@ test("an agent's failure reads as agentFailure parses it: 'exited with code N:' 
 test("the docker sandbox's exec reports the command's own exit status, and a signal-killed engine CLI as a failure", () => {
   // Each command runs in a subshell that prints __SANDCASTLE_EXIT_STATUS=<n> as its last stderr line, which exec strips;
   // without that line (the engine CLI was killed) the exit is the CLI's code, or 1 for none or 0. A gate that `timeout`
-  // kills still reads 124 or 137 (execGate, src/worktree-lock.ts), and an out-of-memory kill 137 (src/gates.ts).
-  assert.match(dockerChunk, /shellArgsReportingExit\(command\)/, `Sandcastle ${pkg.version}: docker's exec no longer wraps the command to report its exit - check execGate (src/worktree-lock.ts) and failingTests (src/gates.ts), then update this test`);
-  assert.match(
-    all,
-    /return \{ stderr, exitCode: cliCode === null \|\| cliCode === 0 \? 1 : cliCode \};/,
-    `Sandcastle ${pkg.version} changed how exec reports a command with no exit status. Check what reads exec's exit status: ` +
-      `gate output and timeouts (execGate, src/worktree-lock.ts; failingTests, src/gates.ts), the git-hook probe and the setup record ` +
-      `(src/gates.ts, src/sandbox.ts); then update this test.`,
-  );
-  assert.match(all, /stderr: stderr\.slice\(0, match\.index\)/, `Sandcastle ${pkg.version} no longer strips its exit line from stderr: the kit reads gate and setup stderr - check them`);
+  // kills still reads 124 or 137, and an out-of-memory kill 137.
+  const look = "check what reads exec's exit status and stderr - execGate (src/worktree-lock.ts), failingTests and the git-hook probe (src/gates.ts), the setup record (src/sandbox.ts) - then update this test";
+  assert.match(dockerChunk, /shellArgsReportingExit\(command\)/, `Sandcastle ${pkg.version}: docker's exec no longer wraps the command to report its exit; ${look}`);
+  assert.match(all, /cliCode === null \|\| cliCode === 0 \? 1/, `Sandcastle ${pkg.version} changed how exec reports a command with no exit status; ${look}`);
+  assert.match(all, /stderr: stderr\.slice\(0, match\.index\)/, `Sandcastle ${pkg.version} no longer strips its exit line from stderr; ${look}`);
 });

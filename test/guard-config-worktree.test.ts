@@ -44,6 +44,8 @@ test("an empty config.worktree, which Sandcastle creates at each sandbox open, p
   const before = gitFingerprint(project);
   writeFileSync(file, "");
   assert.doesNotThrow(() => assertGitUnchanged(project, before, "after #1"));
+  writeFileSync(file, "# a comment alone\n");
+  assert.match(stopMessage(project, before), /\.git\/config\.worktree changed while sandboxes ran.*created, with no key/);
   writeFileSync(file, "[core]\n\tfsmonitor = touch owned\n");
   assert.match(stopMessage(project, before), /In \.git\/config\.worktree: core\.fsmonitor added/);
 });

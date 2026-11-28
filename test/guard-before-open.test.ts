@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { quietly } from "./quiet.ts";
-import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 // Before the kit's modules load: sandbox.ts, pool.ts and peaks.ts derive their directories from these at import.
 const TMP = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-guard-before-open-")));
@@ -36,8 +36,7 @@ const DOCKER = join(TMP, "docker");
 mkdirSync(join(DOCKER, "bin"), { recursive: true });
 writeFileSync(
   join(DOCKER, "bin", "docker"),
-  `#!/bin/sh
-${UNWRAP_EXEC}echo "$*" >> "$FAKE_DOCKER/calls"
+  `${FAKE_DOCKER_HEAD}echo "$*" >> "$FAKE_DOCKER/calls"
 case "$1" in
   run)
     while [ $# -gt 0 ]; do

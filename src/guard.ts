@@ -351,9 +351,6 @@ const configWorktreeAt = (path: string) => {
   return !!at && !(at.isFile() && at.size === 0);
 };
 
-/** Whether `file` of the record at `record` is there, as the record checks read it: an empty `config.worktree` is not. */
-const recordFileAt = (record: string, file: string) =>
-  file === "config.worktree" ? configWorktreeAt(join(record, file)) : !!lstatSync(join(record, file), { throwIfNoEntry: false });
 
 /**
  * Whether the record `name` is one the kit made for a sandbox: a kit name whose `gitdir` sits under the project's
@@ -372,7 +369,7 @@ const kitRecord = (project: Project, records: string, name: string): boolean => 
 /**
  * The records of worktrees a person made by hand beside a run (`git worktree add` for a pull request's branch, say), by
  * name: `.` is the record itself (a directory, else its kind), then the content of each of `commondir`,
- * `config.worktree` and `gitdir` that exists (`recordFileAt`). A file that is absent has no key, so creating one differs from its absence.
+ * `config.worktree` (`configWorktreeAt`) and `gitdir` that exists. A file that is absent has no key, so creating one differs from its absence.
  * A sandbox that changes one makes the person's next git command in that worktree read config no check has seen.
  */
 const personRecords = (project: Project, common: string): Fingerprint["records"] => {
@@ -391,7 +388,10 @@ const personRecord = (project: Project, records: string, name: string): Record<s
   if (kitRecord(project, records, name)) return undefined;
   const record = join(records, name);
   const files: Record<string, string> = { ".": entryHash(record) };
-  for (const file of RECORD_FILES) if (recordFileAt(record, file)) files[file] = entryHash(join(record, file));
+  for (const file of RECORD_FILES) {
+    const path = join(record, file);
+    if (file === "config.worktree" ? configWorktreeAt(path) : lstatSync(path, { throwIfNoEntry: false })) files[file] = entryHash(path);
+  }
   return files;
 };
 
@@ -1124,8 +1124,8 @@ export const assertGitUnchanged = (project: Project, before: Fingerprint, when: 
       console.log(`${benign.map(hidden).join(", ")} changed in the shared .git/config ${gatesOnly ? "while the gates ran" : "while sandboxes ran"}: an upstream for a branch that is neither ${base} nor a ticket's, which runs nothing (another worktree's own work, say) - ${gatesOnly ? "the gates go on" : "the run goes on"}.`);
     }
   }
-  // No benign key here: nothing a person's own work adds to a worktree's config is let through. An empty
-  // file created or removed has no key to name, so the word says that.
+  // No benign key here: nothing a person's own work adds to a worktree's config is let through. A file with no
+  // key (a comment alone; an empty one reads as absent, `configWorktreeAt`) has none to name, so the word says that.
   const worktreeWords = changed.includes(now.worktreeConfig.path)
     ? (() => {
         const { words } = configChange(project, before.worktreeConfig.entries, now.worktreeConfig.entries);

@@ -70,7 +70,7 @@ test("the implementer's pass runs with the allow-list and auto memory off", () =
   const agent = implAgent();
   const printed = agent.buildPrintCommand({ prompt: "x", dangerouslySkipPermissions: true });
   assert.equal(toolsOf(printed.command), BASE);
-  assert.ok(!/ -p( |$)/.test(printed.command), printed.command);
+  assert.doesNotMatch(printed.command, / -p( |$)/);
   assert.equal(printed.stdin, "x");
   assert.equal(agent.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
   configureTools(["skill:verify"]);

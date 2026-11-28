@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, relative } from "node:path";
 import { after, test } from "node:test";
 import { quietly } from "./quiet.ts";
-import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 // Before the kit's modules load: sandbox.ts, pool.ts and peaks.ts derive their directories from these at import.
 // Not removed after: test/in-temp.sh removes the temp directory, and Sandcastle's exit handler still calls this `docker`.
@@ -43,8 +43,7 @@ const DOCKER = join(TMP, "docker");
 mkdirSync(join(DOCKER, "bin"), { recursive: true });
 writeFileSync(
   join(DOCKER, "bin", "docker"),
-  `#!/bin/sh
-${UNWRAP_EXEC}echo "$*" >> "$FAKE_DOCKER/calls"
+  `${FAKE_DOCKER_HEAD}echo "$*" >> "$FAKE_DOCKER/calls"
 end() {
   for pid in $(cat "$FAKE_DOCKER/procs" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
   : > "$FAKE_DOCKER/procs"

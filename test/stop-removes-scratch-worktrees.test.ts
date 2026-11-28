@@ -17,7 +17,7 @@ import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startNode } from "./cli-spawn.ts";
-import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 const KIT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TMP = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-stop-scratch-")));
@@ -29,8 +29,7 @@ const DOCKER = join(TMP, "docker");
 mkdirSync(DOCKER, { recursive: true });
 writeFileSync(
   join(DOCKER, "docker"),
-  `#!/bin/sh
-${UNWRAP_EXEC}case "$1" in
+  `${FAKE_DOCKER_HEAD}case "$1" in
   run) while [ $# -gt 0 ]; do [ "$1" = "--name" ] && echo "$2" > "$FAKE_DOCKER/name"; shift; done ;;
   ps) case "$2" in -aq) cat "$FAKE_DOCKER/name" 2>/dev/null ;; esac ;;
   exec)

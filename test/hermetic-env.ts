@@ -9,7 +9,8 @@
 //  - The running node's directory leads `PATH`: a version-manager shim (mise, asdf) found first fails in a temp
 //    cwd ("No version is set for shim: node") when a child runs `bin/sandcastle` or `herdr/entry.sh`, which find
 //    node through the inherited `PATH`, and a test that prepends fakes to `PATH` keeps it.
-//  - A `docker` that lists nothing and does nothing (`exit 0`) follows it on `PATH`: a test never reaches the machine's
+//  - A `docker` that lists nothing and does nothing (`exit 0`, its exec played as Sandcastle's, test/fake-docker-exec.ts)
+//    follows it on `PATH`: a test never reaches the machine's
 //    real Docker. A sandbox's close first asks `docker ps` whether its container has stopped, and a real daemon that
 //    answers slowly makes a test race it (a Mac with OrbStack), a stopped daemon fails the call (Docker installed on
 //    Linux, no daemon), and a `docker stop` there would reach a live run's containers. Neither a Linux sandbox (no
@@ -61,6 +62,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 import "./mod-resolve.ts";
 
 /** The settings and credential names `src/` reads from the environment that no prefix below covers. */
@@ -145,7 +147,7 @@ if (process.env.NODE_TEST_CONTEXT) {
   let bin = process.env[NO_DOCKER_DIR];
   if (!bin) {
     bin = mkdtempSync(join(process.env.TMPDIR, "sandcastle-no-docker-"));
-    writeFileSync(join(bin, "docker"), "#!/bin/sh\nexit 0\n");
+    writeFileSync(join(bin, "docker"), `${FAKE_DOCKER_HEAD}exit 0\n`);
     chmodSync(join(bin, "docker"), 0o755);
     for (const name of ["herdr", "hc", "herdr-app"]) {
       writeFileSync(join(bin, name), "#!/bin/sh\nexit 127\n");

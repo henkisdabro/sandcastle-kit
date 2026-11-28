@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { quietly } from "./quiet.ts";
-import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 // Before the kit's modules load: they read these once. The machine-wide slots live under the cache dir.
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-base-timings-")));
@@ -20,7 +20,7 @@ process.env.XDG_CACHE_HOME = join(dir, "cache");
 process.env.XDG_CONFIG_HOME = join(dir, "config");
 const bin = join(dir, "bin");
 mkdirSync(bin);
-writeFileSync(join(bin, "docker"), `#!/bin/sh\n${UNWRAP_EXEC}exit 0\n`);
+writeFileSync(join(bin, "docker"), `${FAKE_DOCKER_HEAD}exit 0\n`);
 chmodSync(join(bin, "docker"), 0o755);
 process.env.PATH = [bin, dirname(process.execPath), process.env.PATH].join(delimiter);
 // Made-up credentials: a sandbox's environment needs them, and the fake docker never reads them.

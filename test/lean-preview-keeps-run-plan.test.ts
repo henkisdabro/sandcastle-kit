@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { runKit } from "./cli-spawn.ts";
-import { UNWRAP_EXEC } from "./fake-docker-exec.ts";
+import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-lean-preview-")));
 const root = join(dir, "project");
@@ -22,8 +22,7 @@ mkdirSync(bin);
 // the image inspect, a sandbox, the hook test's exec of the hook - succeeds.
 writeFileSync(
   join(bin, "docker"),
-  `#!/bin/sh
-${UNWRAP_EXEC}case "$*" in
+  `${FAKE_DOCKER_HEAD}case "$*" in
   *"--entrypoint sh"*) echo "WARN 0 MODULES shared" ;;
   *"sh -c git rev-parse HEAD") git -C "${root}" rev-parse main ;;
   *"timeout 60 sh"*) cat > /dev/null ;;
