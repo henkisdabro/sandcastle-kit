@@ -206,8 +206,10 @@ This continues SKILL.md: run its "Before every action" first.
 
    The run ends with a closing summary (`## 🏁 Run finished` down to `## 👉 Next step`);
    `sandcastle report` prints it again at any time, with the blockers re-read and the local git
-   state as it is now. Run it from the project root (in a linked worktree with no run record of its own it reads the main worktree's, says so on stderr, and loads the config, tickets and git state from there: run the commands and read the logs it names in that checkout) and take the summary from its own stdout, not
-   from a pane scrape. The mod's end prompt names the run that ended by its pid and start time
+   state as it is now. Run it from the project root (in a linked worktree with no run record of its
+   own it reads the main worktree's, says so on stderr, and loads the config, tickets and git state
+   from there: run the commands and read the logs it names in that checkout) and take the summary
+   from its own stdout, not from a pane scrape. The mod's end prompt names the run that ended by its pid and start time
    (`pid 4242, started 14:05`). When the report prints a run that started at another time, or says
    `still running`, the named run was replaced by a later one in the same project, which the
    report now shows: do not close that one. Close the named run from its own closing summary:
