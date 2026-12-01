@@ -321,9 +321,9 @@ export type Recommendation = {
   gates: number;
   sandboxesBy: string;
   gatesBy: string;
-  /** Memory alone allows this many sandboxes, the gates among them (the CPUs and the ceiling may lower the limit); 0 when it fits no gate sandbox. */
+  /** Memory alone allows this many sandboxes beside the chosen gates (the CPUs and the ceiling may lower the limit); 0 when it fits no gate container and one agent sandbox. */
   byMemory: number;
-  /** What one sandbox running a gate is priced at, in GiB, the margin included. */
+  /** The gate figure, in GiB, the margin included; a container running a gate is priced at the higher of it and `baselineGib`. */
   gateGib: number;
   /** What one sandbox between gates is priced at, in GiB, the margin included. */
   baselineGib: number;
@@ -338,10 +338,12 @@ const withMargin = (mib: number) => Math.ceil(mib * MARGIN - 1e-9) / 1024;
 
 /**
  * The recommended limits from the VM's memory (bytes) and CPUs, each with the figure that set it.
- * A gate runs inside a sandbox, so `maxGates` sandboxes are priced at the gate figure and the rest at
- * the agent baseline: pricing every sandbox at a gate's peak recommends far fewer than a VM runs. A ticket whose
- * sandbox only waits for a gates slot lives outside `maxSandboxes` (`uncountSlot`, at most `maxGates` of them on the
- * machine), so `maxGates` more containers are priced at the gate figure: the pool is `maxSandboxes + maxGates`.
+ * A gate runs inside a sandbox and takes a machine-wide gates slot, so however the containers split between counted and
+ * uncounted (`uncountSlot`), at most `maxGates` of the `maxSandboxes + maxGates` run a gate at once: the pool is priced as
+ * `maxGates` containers at the higher of the gate figure and the agent baseline plus `maxSandboxes` at the agent baseline
+ * (pricing every sandbox at a gate's peak recommends far fewer than a VM runs). The gate count is the one that leaves the
+ * most sandboxes, ties to more gates: a tight VM gets one gate and queues gates rather than losing agent sandboxes.
+ * The mid-run base check's extra sandbox (`withExtraSlot("sandboxes")`) opens a container beside these and is not priced.
  * The anonymous figures (no page cache) are used when recorded, else `memory.peak`; with no agent
  * baseline the rest are priced at the gate figure, and with nothing measured both are `PER_SANDBOX_GIB`.
  */
@@ -361,32 +363,46 @@ export const recommend = (memory: number, cpus: number, peaks: PeakLine[] = [], 
     else [baselineFrom, baselineGib] = ["gate", gateGib];
   }
   const usable = memory / GIB - HEADROOM_GIB;
+  // At most `maxGates` containers run a gate at once (a gate takes a machine-wide gates slot, however the containers split
+  // between counted and uncounted: `uncountSlot`), so the pool is `g` containers at the higher of the two figures and the
+  // sandboxes at the agent baseline: a gate is priced once, never twice.
+  const gatePriced = Math.max(gateGib, baselineGib);
   const gatesByCpus = Math.floor(cpus / CPUS_PER_GATE);
-  // Each gate has a container outside the count beside its own (`uncountSlot`), both priced at the gate figure.
-  const gatesByMemory = Math.max(0, Math.floor(usable / (2 * gateGib)));
-  const g = Math.max(1, Math.min(gatesByCpus, gatesByMemory));
-  // Under two gate figures (a gate sandbox and the container beside it) the VM fits no gate sandbox, and the one gate
-  // the pool is forced to keep would leave a negative memory for the rest: that is a capacity of none, not of -3.
-  const byMemory = gatesByMemory < 1 ? 0 : g + Math.floor((usable - 2 * g * gateGib) / baselineGib);
+  // One gate container and one agent sandbox is the least a pool takes; each further gate must leave room for the agent beside it.
+  // Without this term the `max(1, ...)` clamp below makes false ties (1 sandbox at 1 gate and at 2) that the tie-break would send to more gates.
+  const gatesByMemory = Math.floor((usable - baselineGib) / gatePriced);
+  const gMax = Math.max(1, Math.min(gatesByCpus, gatesByMemory));
+  // The sandboxes memory allows beside `n` gates: 0 when the VM fits no gate container and one agent sandbox, not a negative figure.
+  const memoryFits = (n: number) => Math.max(0, Math.floor((usable - n * gatePriced) / baselineGib));
+  const sandboxesAt = (n: number) => Math.max(1, Math.min(MAX_SANDBOXES, cpus, memoryFits(n)));
+  // The split with the most sandboxes; on a tie the larger gate count, so a VM capped by the ceiling still gets its gates where they cost no sandbox.
+  let g = 1;
+  for (let n = 2; n <= gMax; n++) if (sandboxesAt(n) >= sandboxesAt(g)) g = n;
+  const byMemory = memoryFits(g);
   const raw = Math.min(byMemory, cpus);
-  const sandboxes = Math.max(1, Math.min(MAX_SANDBOXES, raw));
+  const sandboxes = sandboxesAt(g);
   const gates = Math.min(g, sandboxes);
-  // With one figure for every sandbox, g + floor((usable - 2g x f) / f) is floor(usable / f) - g: say it that way.
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  // With one figure for every sandbox, floor((usable - g x f) / f) is floor(usable / f) - g: say it that way.
   const memoryNote =
     gateGib === baselineGib
-      ? `floor((${gib(memory)} - ${HEADROOM_GIB} GiB) / ${gib2(gateGib)} GiB) - ${g} gate-waiting = ${byMemory}`
-      : `${g} gate${g === 1 ? "" : "s"} at ${gib2(gateGib)} GiB + floor((${gib(memory)} - ${HEADROOM_GIB} GiB - ${2 * g} x ${gib2(gateGib)} GiB) / ${gib2(baselineGib)} GiB) at ${gib2(baselineGib)} GiB = ${byMemory}, with ${g} more at ${gib2(gateGib)} GiB for the gate-waiting containers`;
-  const tooSmall = `${gib(memory)} less ${HEADROOM_GIB} GiB headroom is under the ${gib2(2 * gateGib)} GiB one gate sandbox and the container waiting beside it are priced at`;
+      ? `floor((${gib(memory)} - ${HEADROOM_GIB} GiB) / ${gib2(gateGib)} GiB) - ${plural(g, "gate")} = ${byMemory}`
+      : `floor((${gib(memory)} - ${HEADROOM_GIB} GiB - ${g} x ${gib2(gatePriced)} GiB) / ${gib2(baselineGib)} GiB) = ${byMemory} beside ${plural(g, "gate")}`;
+  const tooSmall = `${gib(memory)} less ${HEADROOM_GIB} GiB headroom is under the ${gib2(gatePriced + baselineGib)} GiB one gate container and one agent sandbox are priced at`;
   let sandboxesBy: string;
-  if (raw < 1) sandboxesBy = `at least 1 (this VM cannot fit one gate sandbox: ${tooSmall})`;
+  if (raw < 1) sandboxesBy = `at least 1 (this VM fits no gate: ${tooSmall})`;
   else if (raw > MAX_SANDBOXES) sandboxesBy = `the ceiling of ${MAX_SANDBOXES} (memory allows ${byMemory}, CPUs ${cpus})`;
   else if (byMemory < cpus) sandboxesBy = `memory: ${memoryNote}; CPUs allow ${cpus}`;
   else if (byMemory > cpus) sandboxesBy = `CPUs: ${cpus}; memory allows ${byMemory} (${memoryNote})`;
   else sandboxesBy = `memory and CPUs agree: ${memoryNote}, ${cpus} CPUs`;
   const cpuNote = `floor(${cpus} / ${CPUS_PER_GATE}) = ${gatesByCpus}`;
-  const gateMemoryNote = gatesByMemory < 1 ? `cannot fit one gate sandbox: ${tooSmall}` : `floor((${gib(memory)} - ${HEADROOM_GIB} GiB) / (2 x ${gib2(gateGib)} GiB)) = ${gatesByMemory}`;
+  const gateMemoryNote = gatesByMemory < 1 ? `fits no gate: ${tooSmall}` : `floor((${gib(memory)} - ${HEADROOM_GIB} GiB - ${gib2(baselineGib)} GiB) / ${gib2(gatePriced)} GiB) = ${gatesByMemory}`;
+  // What bounds the gate count the split chose from.
+  const limitNote = gatesByMemory < gatesByCpus ? `memory allows ${gatesByMemory}` : `CPUs allow ${gatesByCpus}`;
   let gatesBy: string;
   if (gates < g) gatesBy = `the sandboxes: a gate runs inside one, so at most ${sandboxes} (CPUs: ${cpuNote}; memory: ${gateMemoryNote})`;
+  else if (g < gMax) gatesBy = `${g}: one more gate would leave ${plural(sandboxesAt(g + 1), "sandbox", "sandboxes")}, not ${sandboxesAt(g)} (${limitNote})`;
+  else if (g > 1) gatesBy = `${g}: ${limitNote}, and the ceiling of ${MAX_SANDBOXES} is reached either way`;
   else if (Math.min(gatesByCpus, gatesByMemory) < 1) gatesBy = `at least 1 (CPUs: ${cpuNote}; memory: ${gateMemoryNote})`;
   else if (gatesByMemory < gatesByCpus) gatesBy = `memory: ${gateMemoryNote}; CPUs allow ${gatesByCpus}`;
   else gatesBy = `CPUs: ${cpuNote}`;
@@ -469,7 +485,7 @@ export const sizeLines = (readers: Readers, env: Record<string, string | undefin
       gate,
       baseline,
       pressure,
-      `A gate runs inside a sandbox, so maxGates sandboxes are priced at the gate figure and the rest at the agent baseline; a ticket waiting for a gates slot keeps its container outside maxSandboxes (at most maxGates of them on the machine), so maxGates more are priced at the gate figure: the pool is maxSandboxes + maxGates containers. ${rec.byMemory < 1 ? "This VM's memory cannot fit one gate sandbox and the container waiting beside it" : `This VM's memory fits ${rec.byMemory} sandbox${rec.byMemory === 1 ? "" : "es"}`}, so maxSandboxes is ${rec.sandboxes} and maxGates ${rec.gates}${rec.byMemory < 1 ? ", the least a pool takes" : ""}.`,
+      `A gate runs inside a sandbox and takes a gates slot, and a ticket waiting for one keeps its container outside maxSandboxes (\`uncountSlot\`): the pool is maxSandboxes + maxGates containers, at most maxGates of them running a gate (priced at the gate figure, or the agent baseline if that is higher) and the rest at the agent baseline. ${rec.byMemory < 1 ? "This VM's memory cannot fit one gate container and one agent sandbox" : `This VM's memory fits ${rec.byMemory} sandbox${rec.byMemory === 1 ? "" : "es"}`}, so maxSandboxes is ${rec.sandboxes} and maxGates ${rec.gates}${rec.byMemory < 1 ? ", the least a pool takes" : ""}.`,
       `Assumed, not measured: ${HEADROOM_GIB} GiB headroom, ${CPUS_PER_GATE} CPUs per gate, at most ${MAX_SANDBOXES} sandboxes.`,
     );
   } else {
@@ -479,7 +495,7 @@ export const sizeLines = (readers: Readers, env: Record<string, string | undefin
     lines.push(
       `Assumed, not measured (${why}): ${HEADROOM_GIB} GiB headroom, ${PER_SANDBOX_GIB} GiB per sandbox, ${CPUS_PER_GATE} CPUs per gate, at most ${MAX_SANDBOXES} sandboxes.`,
       ...(most ? ownFigures() : []),
-      `The pool is priced as maxSandboxes + maxGates containers: a ticket waiting for a gates slot keeps its container outside maxSandboxes (at most maxGates of them on the machine). ${rec.byMemory < 1 ? "This VM's memory cannot fit one gate sandbox and the container waiting beside it" : `This VM's memory fits ${rec.byMemory} sandbox${rec.byMemory === 1 ? "" : "es"}`}, so maxSandboxes is ${rec.sandboxes} and maxGates ${rec.gates}${rec.byMemory < 1 ? ", the least a pool takes" : ""}.`,
+      `The pool is priced as maxSandboxes + maxGates containers (a ticket waiting for a gates slot keeps its container outside maxSandboxes), at most maxGates of them running a gate. ${rec.byMemory < 1 ? "This VM's memory cannot fit one gate container and one agent sandbox" : `This VM's memory fits ${rec.byMemory} sandbox${rec.byMemory === 1 ? "" : "es"}`}, so maxSandboxes is ${rec.sandboxes} and maxGates ${rec.gates}${rec.byMemory < 1 ? ", the least a pool takes" : ""}.`,
     );
   }
   lines.push("");
@@ -508,7 +524,7 @@ export const sizeLines = (readers: Readers, env: Record<string, string | undefin
     return lines;
   }
   lines.push("Runtime settings:");
-  if (memoryHigh) lines.push(`  - The VM has ${gib(memory)}, more than half of the host's ${gib(hostMemory)}. Leave the host enough RAM for your other apps. Memory the containers do not use only grows the VM's file cache, which the host then swaps. About ${gib((HEADROOM_GIB + 2 * rec.gates * rec.gateGib + (rec.sandboxes - rec.gates) * rec.baselineGib) * GIB)} covers ${rec.sandboxes} sandbox${rec.sandboxes === 1 ? "" : "es"} and ${rec.gates} waiting for a gates slot.`);
+  if (memoryHigh) lines.push(`  - The VM has ${gib(memory)}, more than half of the host's ${gib(hostMemory)}. Leave the host enough RAM for your other apps. Memory the containers do not use only grows the VM's file cache, which the host then swaps. About ${gib((HEADROOM_GIB + rec.gates * Math.max(rec.gateGib, rec.baselineGib) + rec.sandboxes * rec.baselineGib) * GIB)} covers ${rec.sandboxes} sandbox${rec.sandboxes === 1 ? "" : "es"} and ${rec.gates} running a gate.`);
   if (cpusAll) lines.push(`  - The VM has all ${cpus} of the host's CPUs. Leave the host some cores for your other apps; too few CPUs slow gates and can flake timing-sensitive tests, and 2 gates want about 8 CPUs.`);
   lines.push(runtime ? `  Where: ${WHERE[runtime]}.` : "  Where: in your runtime's own settings (OrbStack: `orb config set`; Docker Desktop: Settings -> Resources; Podman: `podman machine set`; Colima: `colima start --cpu --memory`).");
   lines.push("  Warning: applying a runtime change restarts it and stops a live run's containers. Wait for runs to finish (`sandcastle wait`).");
@@ -516,9 +532,9 @@ export const sizeLines = (readers: Readers, env: Record<string, string | undefin
 };
 
 /**
- * A warning when the pool's limits, priced as `recommend` prices them (`maxGates` sandboxes at the
- * gate figure, the rest at the agent baseline, and `maxGates` more containers at the gate figure for the
- * tickets waiting for a gates slot outside the count), need more than the VM's memory less the headroom:
+ * A warning when the pool's limits, priced as `recommend` prices them (`maxGates` containers at the higher of the gate
+ * figure and the agent baseline, `maxSandboxes` at the agent baseline: at most `maxGates` containers run a gate at once,
+ * counted or not), need more than the VM's memory less the headroom:
  * one line naming what they need, what the VM has, the recommendation and the key (or the
  * environment variable that overrides it) to set. Only when the gate figure and the agent baseline are
  * the anonymous memory read during passes: `memory.peak` counts page cache, and a pool it said did not
@@ -545,10 +561,10 @@ export const poolWarnings = (readers: Readers, env: Record<string, string | unde
   if (rec.gateFrom !== "anon" || rec.baselineFrom === "agent-peak") return [];
   const sandboxes = current("sandboxes", env, machine);
   const gates = current("gates", env, machine);
-  // A gate runs inside a sandbox, so more gates than sandboxes never run at once.
-  const g = Math.min(gates.value, sandboxes.value);
-  // The containers outside the count (`uncountSlot`) number at most `maxGates` on the machine, each priced at the gate figure.
-  const need = (g + gates.value) * rec.gateGib + (sandboxes.value - g) * rec.baselineGib;
+  // The limits as set, not `min`ed: a container outside the count (`uncountSlot`) runs a gate too, so `maxGates` gates can
+  // run even beside fewer counted sandboxes. The mid-run base check's extra sandbox is not priced.
+  const gatePriced = Math.max(rec.gateGib, rec.baselineGib);
+  const need = gates.value * gatePriced + sandboxes.value * rec.baselineGib;
   const usable = memory / GIB - HEADROOM_GIB;
   if (need <= usable) return [];
   const limits = [
@@ -561,7 +577,7 @@ export const poolWarnings = (readers: Readers, env: Record<string, string | unde
   const set = above.length
     ? above.map((l) => (l.c.source.startsWith("environment") ? `change or unset ${l.variable}` : `set "${l.name}": ${rec[l.pool]} in ${join(USER_CONFIG, "config.json")}`)).join(" and ")
     : `neither limit is above it, so ${sandboxes.value > 1 ? "lower maxSandboxes further or " : ""}give the VM more memory`;
-  const priced = `${g} gate${g === 1 ? "" : "s"} x ${gib2(rec.gateGib)} GiB + ${gates.value} waiting for a gates slot x ${gib2(rec.gateGib)} GiB + ${sandboxes.value - g} x ${gib2(rec.baselineGib)} GiB`;
+  const priced = `${gates.value} running a gate x ${gib2(gatePriced)} GiB + ${sandboxes.value} x ${gib2(rec.baselineGib)} GiB`;
   return [
     `maxSandboxes ${sandboxes.value} (${sandboxes.source}) with maxGates ${gates.value} (${gates.source}) needs about ${gib2(need)} GiB (${priced}), above the ${gib2(Math.max(0, usable))} GiB this VM has after ${HEADROOM_GIB} GiB headroom; \`sandcastle size\` recommends maxSandboxes ${rec.sandboxes} and maxGates ${rec.gates} from the measured anonymous memory: ${set}. More at once than the VM fits risks out-of-memory faults and slow gates.`,
   ];

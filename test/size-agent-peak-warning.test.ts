@@ -63,7 +63,8 @@ test("an anonymous gate figure with a marked anonymous agent figure still warns 
   assert.equal(recommend(9.8 * GIB, 12, marked, NOW).baselineFrom, "agent-anon");
   const lines = poolWarnings(reading(marked), {}, {});
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /^maxSandboxes 6 \(default\) with maxGates 2 \(default\) needs about /);
+  // Gate 3300 MiB = 3.22 GiB, agent anon 1000 -> 1100 MiB = 1.07 GiB: 2 x 3.22 + 6 x 1.07 = 6.45 + 6.45 = 12.89 GiB, above the 7.8 GiB usable.
+  assert.match(lines[0], /^maxSandboxes 6 \(default\) with maxGates 2 \(default\) needs about 12\.89 GiB \(2 running a gate x 3\.22 GiB \+ 6 x 1\.07 GiB\)/);
   const out = sizeLines(reading(marked), {}, {}).join("\n");
   assert.match(out, /Agent baseline: 0\.98 GiB, the anonymous memory read during agent passes/);
   assert.ok(!out.includes("sit above the gate figure"), out);

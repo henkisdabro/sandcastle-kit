@@ -33,12 +33,12 @@ const reading = (info: object | undefined, over: Partial<Readers> = {}): Readers
 const orbstack = (cpus: number, gib: number) => ({ NCPU: cpus, MemTotal: gib * GIB, OperatingSystem: "OrbStack", Name: "orbstack" });
 const text = (lines: string[]) => lines.join("\n");
 
-test("8 CPUs and 8 GiB: 3 sandboxes set by memory (one gate-waiting container priced beside them), 1 gate set by CPUs, each figure named", () => {
+test("8 CPUs and 8 GiB: 3 sandboxes set by memory (beside the 1 gate), 1 gate set by CPUs, each figure named", () => {
   const out = text(sizeLines(reading(orbstack(8, 8)), {}, {}));
   assert.match(out, /Runtime: OrbStack/);
-  assert.match(out, /maxSandboxes: 3 {2}\(memory: floor\(\(8 GiB - 2 GiB\) \/ 1\.5 GiB\) - 1 gate-waiting = 3; CPUs allow 8\)/);
+  assert.match(out, /maxSandboxes: 3 {2}\(memory: floor\(\(8 GiB - 2 GiB\) \/ 1\.5 GiB\) - 1 gate = 3; CPUs allow 8\)/);
   assert.match(recommend(8 * GIB, 8).sandboxesBy, /^memory:/);
-  assert.equal(recommend(8 * GIB, 8).sandboxes, 3, "floor(6 / 1.5) = 4 containers, one of them the gate-waiting one beside the gate's sandbox");
+  assert.equal(recommend(8 * GIB, 8).sandboxes, 3, "floor(6 / 1.5) = 4 containers, one of them the gate's: 3 sandboxes beside the 1 gate");
   assert.match(out, /maxGates: 1 {2}\(CPUs: floor\(8 \/ 6\) = 1\)/);
   assert.match(out, /2 GiB headroom, 1\.5 GiB per sandbox/, "the assumed figures are printed");
   assert.match(out, /Free disk for images and worktrees: 120 GiB \(\/home\/user\)/);
@@ -102,7 +102,8 @@ test("each runtime is told where its setting lives", () => {
 test("a runtime it cannot detect still gets numbers, and advice that names every runtime's setting", () => {
   const out = text(sizeLines(reading({ NCPU: 16, MemTotal: 8 * GIB, OperatingSystem: "Something Else", Name: "vm" }), {}, {}));
   assert.match(out, /Runtime: not recognised/);
-  assert.match(out, /maxSandboxes: 2/);
+  // usable 6 GiB at 1.5 GiB each: 1 gate leaves floor(6 / 1.5) - 1 = 3 sandboxes, 2 gates (the 16 CPUs allow 2) would leave 2.
+  assert.match(out, /maxSandboxes: 3/);
   assert.match(out, /orb config set`; Docker Desktop: Settings -> Resources; Podman: `podman machine set`; Colima/);
 });
 
@@ -153,19 +154,19 @@ test("with no run measured, size prices every sandbox at the assumed figure, as 
   assert.deepEqual([rec.sandboxes, rec.gates, rec.gateGib, rec.baselineGib, rec.gateFrom, rec.baselineFrom], [3, 1, 1.5, 1.5, "assumed", "assumed"]);
   const out = text(sizeLines(measuredOn(8, 8, undefined), {}, {}));
   assert.match(out, /no run has been sampled yet\): 2 GiB headroom, 1\.5 GiB per sandbox/);
-  assert.match(out, /maxSandboxes: 3 {2}\(memory: floor\(\(8 GiB - 2 GiB\) \/ 1\.5 GiB\) - 1 gate-waiting = 3; CPUs allow 8\)/);
-  assert.match(out, /The pool is priced as maxSandboxes \+ maxGates containers: a ticket waiting for a gates slot keeps its container outside maxSandboxes \(at most maxGates of them on the machine\)\. This VM's memory fits 3 sandboxes, so maxSandboxes is 3 and maxGates 1\./);
+  assert.match(out, /maxSandboxes: 3 {2}\(memory: floor\(\(8 GiB - 2 GiB\) \/ 1\.5 GiB\) - 1 gate = 3; CPUs allow 8\)/);
+  assert.match(out, /The pool is priced as maxSandboxes \+ maxGates containers \(a ticket waiting for a gates slot keeps its container outside maxSandboxes\), at most maxGates of them running a gate\. This VM's memory fits 3 sandboxes, so maxSandboxes is 3 and maxGates 1\./);
   assert.deepEqual(poolWarnings(measuredOn(8, 8, undefined), {}, {}), []);
 });
 
 test("memory.peak alone prices the agent baseline at the gate figure, says so, and warns nothing", () => {
-  // Gate 2000 MiB -> 2200 MiB = 2.15 GiB; floor(10 GiB / 2.15 GiB) = 4 containers, one of them the gate-waiting one: 3 sandboxes.
+  // Gate 2000 MiB -> 2200 MiB = 2.15 GiB; floor(10 GiB / 2.15 GiB) = 4 containers, one of them the gate's: 3 sandboxes beside it.
   const readers = measuredOn(8, 12, { peakMib: 2000 });
   const out = text(sizeLines(readers, {}, {}));
   assert.match(out, /Gate figure: 1\.95 GiB, cgroup `memory\.peak` \(90th of 10 samples; highest [\d.]+ GiB\), which includes page cache[^\n]*plus 10% is 2\.15 GiB\./);
   assert.match(out, /Agent baseline: no agent baseline measured yet, priced at the gate figure \(2\.15 GiB\)\./);
   assert.match(out, /Measured: the last 1 measured run of this project/);
-  assert.match(out, /maxSandboxes: 3 {2}\(memory: floor\(\(12 GiB - 2 GiB\) \/ 2\.15 GiB\) - 1 gate-waiting = 3; CPUs allow 8\)/);
+  assert.match(out, /maxSandboxes: 3 {2}\(memory: floor\(\(12 GiB - 2 GiB\) \/ 2\.15 GiB\) - 1 gate = 3; CPUs allow 8\)/);
   assert.match(out, /maxGates: 1 {2}\(CPUs: floor\(8 \/ 6\) = 1\)/);
   // A pool far above it still draws no warning: the figure counts page cache.
   assert.deepEqual(poolWarnings(readers, {}, { maxSandboxes: 12, maxGates: 4 }), []);
@@ -174,49 +175,49 @@ test("memory.peak alone prices the agent baseline at the gate figure, says so, a
 
 test("memory.peak with an agent baseline prices the gates and the rest apart, naming every figure", () => {
   // Gate 4000 -> 4400 MiB = 4.3 GiB; agent 1000 -> 1100 MiB = 1.07 GiB; 14 GiB usable.
-  // Gates: min(floor(12 / 6) = 2, floor(14 / (2 x 4.3)) = 1) = 1, each with a gate-waiting container beside it (2 x 4.3 = 8.6 GiB);
-  // then floor((14 - 8.6) / 1.07) = 5 more: 6.
+  // The gate figure is the higher, so it prices the gates: gMax = min(floor(12 / 6) = 2, floor((14 - 1.07) / 4.3) = 3) = 2.
+  // 1 gate: floor((14 - 4.3) / 1.07) = floor(9.03) = 9 sandboxes. 2 gates: floor((14 - 8.6) / 1.07) = floor(5.03) = 5. So 1 gate, 9 sandboxes.
   const rec = recommend(16 * GIB, 12, ran({ peakMib: 4000, agentMib: 1000 }), NOW);
-  assert.deepEqual([rec.gates, rec.sandboxes, rec.gateFrom, rec.baselineFrom], [1, 6, "peak", "agent-peak"]);
+  assert.deepEqual([rec.gates, rec.sandboxes, rec.gateFrom, rec.baselineFrom], [1, 9, "peak", "agent-peak"]);
   const out = text(sizeLines(measuredOn(12, 16, { peakMib: 4000, agentMib: 1000 }), {}, {}));
   assert.match(out, /Gate figure: 3\.91 GiB, cgroup `memory\.peak`[^\n]*plus 10% is 4\.3 GiB\./);
   assert.match(out, /Agent baseline: 0\.98 GiB, `memory\.peak` read before the first gate pass \(90th of 10 samples; highest [\d.]+ GiB\); plus 10% is 1\.07 GiB\./);
-  assert.match(out, /maxSandboxes: 6 {2}\(memory: 1 gate at 4\.3 GiB \+ floor\(\(16 GiB - 2 GiB - 2 x 4\.3 GiB\) \/ 1\.07 GiB\) at 1\.07 GiB = 6, with 1 more at 4\.3 GiB for the gate-waiting containers; CPUs allow 12\)/);
-  assert.match(out, /maxGates: 1 {2}\(memory: floor\(\(16 GiB - 2 GiB\) \/ \(2 x 4\.3 GiB\)\) = 1; CPUs allow 2\)/);
-  assert.match(out, /fits 6 sandboxes, so maxSandboxes is 6 and maxGates 1\./);
+  assert.match(out, /maxSandboxes: 9 {2}\(memory: floor\(\(16 GiB - 2 GiB - 1 x 4\.3 GiB\) \/ 1\.07 GiB\) = 9 beside 1 gate; CPUs allow 12\)/);
+  assert.match(out, /maxGates: 1 {2}\(1: one more gate would leave 5 sandboxes, not 9 \(CPUs allow 2\)\)/);
+  assert.match(out, /fits 9 sandboxes, so maxSandboxes is 9 and maxGates 1\./);
   assert.deepEqual(poolWarnings(measuredOn(12, 16, { peakMib: 4000, agentMib: 1000 }), {}, { maxSandboxes: 12, maxGates: 4 }), [], "no anon figure, no warning");
 });
 
-test("anon figures on a 17 GiB, 12-CPU VM recommend 2 gates and at least 4 sandboxes, and warn only for a pool they do not fit", () => {
-  // Gate anon 2560 MiB -> 2816 MiB = 2.75 GiB; agent anon 820 -> 902 MiB = 0.88 GiB; 15 GiB usable.
+test("anon figures on a 17 GiB, 12-CPU VM recommend 1 gate and 12 sandboxes, and warn only for a pool they do not fit", () => {
+  // Gate anon 2560 MiB -> 2816 MiB = 2.75 GiB; agent anon 820 -> 902 MiB = 0.881 GiB; 15 GiB usable.
   // The cache-inclusive figures (5.6 GiB peak, 3000 MiB agent peak) are not what is priced.
-  // 2 gates and the 2 gate-waiting containers beside them are 4 x 2.75 = 11 GiB.
+  // 1 gate: floor((15 - 2.75) / 0.881) = 13, capped at 12. 2 gates: floor((15 - 5.5) / 0.881) = 10. So 1 gate and 12 sandboxes.
   const f = { peakMib: 5734, anonMib: 2560, agentMib: 3000, agentAnonMib: 820 };
   const rec = recommend(17 * GIB, 12, ran(f), NOW);
-  assert.deepEqual([rec.gates, rec.gateFrom, rec.baselineFrom], [2, "anon", "agent-anon"]);
-  assert.ok(rec.sandboxes >= 4, `sandboxes ${rec.sandboxes}`);
-  assert.equal(rec.sandboxes, 6, "2 gates + floor((15 - 11) / 0.88) = 4 more");
+  assert.deepEqual([rec.gates, rec.gateFrom, rec.baselineFrom], [1, "anon", "agent-anon"]);
+  assert.equal(rec.sandboxes, 12);
   const out = text(sizeLines(measuredOn(12, 17, f), {}, {}));
   assert.match(out, /Gate figure: 2\.5 GiB, the anonymous memory \(no page cache\) read during gates \(90th of 10 samples; highest [\d.]+ GiB\); plus 10% is 2\.75 GiB\./);
   assert.match(out, /Agent baseline: 0\.8 GiB, the anonymous memory read during agent passes \(90th of 10 samples; highest [\d.]+ GiB\); plus 10% is 0\.88 GiB\./);
-  assert.match(out, /maxGates more are priced at the gate figure: the pool is maxSandboxes \+ maxGates containers\./);
+  assert.match(out, /the pool is maxSandboxes \+ maxGates containers, at most maxGates of them running a gate/);
   const readers = measuredOn(12, 17, f);
-  assert.deepEqual(poolWarnings(readers, {}, {}), [], "the default 6 and 2: 4 x 2.75 + 4 x 0.88 = 14.52 GiB fits");
-  assert.deepEqual(poolWarnings(readers, {}, { maxSandboxes: 6, maxGates: 2 }), [], "the recommendation itself fits");
-  assert.deepEqual(poolWarnings(readers, {}, { maxSandboxes: 4, maxGates: 2 }), [], "4 x 2.75 + 2 x 0.88 = 12.76 GiB fits");
+  assert.deepEqual(poolWarnings(readers, {}, {}), [], "the default 6 and 2: 2 x 2.75 + 6 x 0.881 = 10.79 GiB fits");
+  assert.deepEqual(poolWarnings(readers, {}, { maxSandboxes: 12, maxGates: 1 }), [], "the recommendation itself: 2.75 + 12 x 0.881 = 13.32 GiB fits");
+  assert.deepEqual(poolWarnings(readers, {}, { maxSandboxes: 4, maxGates: 2 }), [], "2 x 2.75 + 4 x 0.881 = 9.02 GiB fits");
   const [over] = poolWarnings(readers, {}, { maxSandboxes: 12, maxGates: 2 });
-  assert.match(over, /^maxSandboxes 12 \(config\.json\) with maxGates 2 \(config\.json\) needs about 19\.81 GiB \(2 gates x 2\.75 GiB \+ 2 waiting for a gates slot x 2\.75 GiB \+ 10 x 0\.88 GiB\), above the 15 GiB/);
-  assert.match(over, /set "maxSandboxes": 6 in /);
+  // 2 x 2.75 + 12 x 0.88086 = 5.5 + 10.57 = 16.07 GiB.
+  assert.match(over, /^maxSandboxes 12 \(config\.json\) with maxGates 2 \(config\.json\) needs about 16\.07 GiB \(2 running a gate x 2\.75 GiB \+ 12 x 0\.88 GiB\), above the 15 GiB/);
+  assert.match(over, /set "maxGates": 1 in /);
   const [gates] = poolWarnings(readers, {}, { maxSandboxes: 6, maxGates: 4 });
-  assert.match(gates, /set "maxGates": 2 in /);
+  assert.match(gates, /set "maxGates": 1 in /);
   assert.ok(!gates.includes(`"maxSandboxes"`), gates);
 });
 
 test("memory that fits one gate gives 1 gate, never more than the sandboxes", () => {
-  // 8 GiB usable: floor(8 / (2 x 2.75)) = 1 gate though 12 CPUs allow 2; then floor((8 - 5.5) / 0.88) = 2 more.
-  const rec = recommend(10 * GIB, 12, ran({ peakMib: 5734, anonMib: 2560, agentAnonMib: 820 }), NOW);
+  // 6 GiB usable: gMax = min(floor(12 / 6) = 2, floor((6 - 0.881) / 2.75) = 1) = 1 though 12 CPUs allow 2; then floor((6 - 2.75) / 0.881) = 3 beside it.
+  const rec = recommend(8 * GIB, 12, ran({ peakMib: 5734, anonMib: 2560, agentAnonMib: 820 }), NOW);
   assert.deepEqual([rec.gates, rec.sandboxes], [1, 3]);
-  assert.equal(rec.gatesBy, "memory: floor((10 GiB - 2 GiB) / (2 x 2.75 GiB)) = 1; CPUs allow 2");
+  assert.equal(rec.gatesBy, "memory: floor((8 GiB - 2 GiB - 0.88 GiB) / 2.75 GiB) = 1; CPUs allow 2");
   // The ceiling of 12 sandboxes holds the gates too: 96 CPUs alone would allow 16.
   const big = recommend(256 * GIB, 96, [], NOW);
   assert.deepEqual([big.sandboxes, big.gates], [12, 12]);
@@ -224,7 +225,7 @@ test("memory that fits one gate gives 1 gate, never more than the sandboxes", ()
 });
 
 test("a VM smaller than one gate figure still gets 1 sandbox and 1 gate, at least", () => {
-  // 2 GiB usable, under the 5.5 GiB of a gate sandbox and the container waiting beside it.
+  // 2 GiB usable, under the 3.63 GiB (2.75 + 0.881) one gate container and one agent sandbox are priced at.
   const rec = recommend(4 * GIB, 12, ran({ peakMib: 5734, anonMib: 2560, agentAnonMib: 820 }), NOW);
   assert.deepEqual([rec.sandboxes, rec.gates], [1, 1]);
   assert.match(rec.sandboxesBy, /^at least 1 /);
@@ -232,27 +233,29 @@ test("a VM smaller than one gate figure still gets 1 sandbox and 1 gate, at leas
 });
 
 test("a pool at the recommendation that still does not fit is told to grow the VM, not to set what it already has", () => {
-  // 2 GiB usable, under the 5.5 GiB of a gate and its waiting container: 1 and 1 is the recommendation and still too much.
+  // 2 GiB usable, under the 3.63 GiB of one gate and one agent sandbox: 1 and 1 is the recommendation and still too much.
   const small = measuredOn(12, 4, { peakMib: 5734, anonMib: 2560, agentAnonMib: 820 });
   const [one] = poolWarnings(small, {}, { maxSandboxes: 1, maxGates: 1 });
-  assert.match(one, /needs about 5\.5 GiB \(1 gate x 2\.75 GiB \+ 1 waiting for a gates slot x 2\.75 GiB \+ 0 x 0\.88 GiB\), above the 2 GiB/);
+  assert.match(one, /needs about 3\.63 GiB \(1 running a gate x 2\.75 GiB \+ 1 x 0\.88 GiB\), above the 2 GiB/);
   assert.match(one, /neither limit is above it, so give the VM more memory\./);
   assert.ok(!one.includes("set \""), one);
   // An anon agent baseline (3500 -> 3850 MiB = 3.76 GiB) heavier than the anon gate (1000 -> 1100 MiB = 1.07 GiB):
-  // 9 GiB usable recommends 2 gates (4 x 1.07 = 4.3 GiB with their waiting containers) + floor((9 - 4.3) / 3.76) = 1 more: 3 sandboxes,
-  // and 3 with 1 gate needs 2 x 1.07 + 2 x 3.76 = 9.67 GiB.
+  // a gate is priced at the higher figure, 3.76 GiB, so Gm = B = 3.76. 9 GiB usable: gMax = min(2, floor((9 - 3.76) / 3.76) = 1) = 1,
+  // and floor((9 - 3.76) / 3.76) = 1 sandbox beside it: 1 and 1. Pool of 3 sandboxes and 1 gate needs 3.76 + 3 x 3.76 = 15.04 GiB.
   const heavy = measuredOn(12, 11, { peakMib: 4000, anonMib: 1000, agentAnonMib: 3500 });
   const [three] = poolWarnings(heavy, {}, { maxSandboxes: 3, maxGates: 1 });
-  assert.match(three, /recommends maxSandboxes 3 and maxGates 2/);
-  assert.match(three, /neither limit is above it, so lower maxSandboxes further or give the VM more memory\./);
+  assert.match(three, /needs about 15\.04 GiB \(1 running a gate x 3\.76 GiB \+ 3 x 3\.76 GiB\), above the 9 GiB/);
+  assert.match(three, /recommends maxSandboxes 1 and maxGates 1/);
+  assert.match(three, /set "maxSandboxes": 1 in /);
+  assert.ok(!three.includes(`"maxGates"`), three);
 });
 
 test("a VM that fits one sandbox says \"1 sandbox\", not \"1 sandboxes\"", () => {
-  // 6 GiB usable: 1 gate and its waiting container at 5.5 GiB, and floor(0.5 / 0.88) = 0 more.
+  // 4 GiB usable: 1 gate at 2.75 GiB, and floor((4 - 2.75) / 0.881) = 1 beside it. The VM is 6 of the host's 10 GiB: more than half.
   const f = { peakMib: 5734, anonMib: 2560, agentAnonMib: 820 };
-  const out = text(sizeLines(measuredOn(12, 8, f, { hostMemory: () => 12 * GIB }), {}, {}));
+  const out = text(sizeLines(measuredOn(12, 6, f, { hostMemory: () => 10 * GIB }), {}, {}));
   assert.match(out, /fits 1 sandbox, so maxSandboxes is 1 and maxGates 1\./);
-  assert.match(out, /covers 1 sandbox and 1 waiting for a gates slot\./);
+  assert.match(out, /covers 1 sandbox and 1 running a gate\./);
   assert.ok(!out.includes("1 sandboxes"), out);
 });
 

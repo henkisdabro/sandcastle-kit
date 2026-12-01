@@ -33,3 +33,7 @@ its gates keeps its container outside `maxSandboxes`, so another ticket's agent 
 slot. Those containers are capped machine-wide at `maxGates`, not per run, and `sandcastle size`
 and doctor price `maxSandboxes + maxGates` containers, so the memory bound does not grow with the
 number of live runs. At the cap, a ticket keeps its counted slot while it waits.
+At most `maxGates` of those containers run a gate at once (a gate takes a gates slot), so
+`sandcastle size` and doctor price `maxGates` of them at the gate figure and the rest at the agent
+baseline (#1029); the mid-run base check's extra sandbox (`withExtraSlot("sandboxes")`) opens a
+container beside them and is not priced.
