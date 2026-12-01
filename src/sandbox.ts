@@ -1347,40 +1347,6 @@ const containerOf = async (sandbox: { sandboxId?: string; exec(cmd: string): Pro
   }
 };
 
-/**
- * Limits the sandbox's container to `bytes` of memory, swap included (`--memory-swap` the same figure: no swap above it),
- * and returns the sandbox. A VM's containers share one ceiling, so one gate or agent suite that balloons pushed every other
- * sandbox into the VM's OOM killer, which picks a victim the kit did not choose; inside a limit the kernel kills within that
- * sandbox only, and the gate or pass names it (`oomKills`). Set after the open, as `docker update`: Sandcastle's Docker
- * provider takes no memory option, so the project's `setup` steps (the ready hook) run before it applies. No `bytes` sets
- * nothing. A failed update says one line and leaves the sandbox unlimited; it never fails the open.
- */
-export const limitMemory = async <S extends { sandboxId?: string; exec(cmd: string): Promise<{ exitCode: number; stdout: string }> }>(
-  sandbox: S,
-  bytes: number | false | undefined,
-  say: (line: string) => void = console.log,
-): Promise<S> => {
-  if (!bytes) return sandbox;
-  const id = await containerOf(sandbox);
-  const fail = (e: unknown) => saidOf(e).split("\n")[0];
-  if (!id) {
-    say(`  could not set the sandbox's memory limit to ${memoryText(bytes)}: its container id could not be read; it runs with none`);
-    return sandbox;
-  }
-  try {
-    await dockerAsync(["update", "--memory", String(bytes), "--memory-swap", String(bytes), id]);
-  } catch (e) {
-    // A kernel with no swap accounting refuses `--memory-swap`: the limit alone still holds the sandbox to its share.
-    try {
-      await dockerAsync(["update", "--memory", String(bytes), id]);
-      say(`  the sandbox's swap could not be limited (${fail(e)}): its memory is limited to ${memoryText(bytes)}, its swap is not`);
-    } catch (e2) {
-      say(`  could not set the sandbox's memory limit to ${memoryText(bytes)}: ${fail(e2)}; it runs with none`);
-    }
-  }
-  return sandbox;
-};
-
 /** A memory limit as the kit's lines say it: GiB to one decimal, MiB under 1 GiB (a 256 MiB limit is not "0.3 GiB"). */
 export const memoryText = (bytes: number) => (bytes < 2 ** 30 ? `${Math.round(bytes / 2 ** 20)} MiB` : `${Math.round((bytes / 2 ** 30) * 10) / 10} GiB`);
 
@@ -1490,6 +1456,11 @@ export const dockerOptions = (project: Project, image: string, kind: SandboxKind
   // (docs/architecture.md, "Capabilities"; test/sandbox-cap-drop.test.ts).
   capDrop: ["NET_RAW"] as const,
   ...(typeof project.cpus === "number" ? { cpus: project.cpus } : {}),
+  // Set at the open (`docker run --memory`, swap the same figure), beside `cpus`, so the project's `setup` steps (the
+  // ready hooks) run under it. `project.memory` is bytes or false or unset by now (`loadProject`, then `burndown()` or
+  // `gateOnly`); a bare byte count is a docker memory string. No `pidsLimit`: nothing measures a figure for it, and a
+  // gate (a test runner, a package manager) can start many processes.
+  ...(typeof project.memory === "number" ? { memory: String(project.memory) } : {}),
 });
 
 // Where the setup hook records how it ended, inside the container (each sandbox has its own /tmp).
@@ -1558,7 +1529,8 @@ export const assertSetup = async <S extends { exec(command: string): Promise<{ s
 // `leanPlan` is the path of a JSON plan from lean.ts; the hook applies it to
 // each fresh worktree before the agent sees it. A numeric `project.cpus` caps each container: a
 // run, `sandcastle gates` and `sandcastle land` set it from `sandboxCpus` (per kind of sandbox)
-// before their first sandbox, so gates.ts and land.ts take no argument for it.
+// before their first sandbox, so gates.ts and land.ts take no argument for it. A numeric `project.memory` is the
+// memory limit, set at the open beside `cpus`, so `setup` runs under it.
 export const sandboxConfig = (project: Project, image: string, leanPlan: string, kind: SandboxKind) => ({
   sandbox: docker(dockerOptions(project, image, kind)),
   hooks: {
