@@ -1115,7 +1115,8 @@ const sweepOwnNamed = () => {
  *
  * The places are machine-wide: `maxGates` of them, numbered from 0 and each taken with an exclusive create (`takeLock`), so
  * runs racing for the last one cannot both get it, and all the uncounted containers on the machine stay within `maxGates`
- * however many runs are live (the size recommendation prices exactly that many). With every place taken it returns undefined
+ * however many runs are live (the size recommendation prices the pool as `maxSandboxes + maxGates` containers, at most `maxGates` of
+ * them running a gate). With every place taken it returns undefined
  * and the lease is untouched: the ticket keeps its counted slot while it waits, as before the move existed.
  */
 export const uncountSlot = (lease: SlotLease, label: string): SlotLease | undefined => {

@@ -134,11 +134,16 @@ The status header's `this run` row shows it beside demand and share (`wants 4 ·
 live, and recommends the limits above, naming the figure that set each.
 A gate runs inside a sandbox, so the gates' sandboxes are priced at a **gate figure** and the rest
 at an **agent baseline**, what a sandbox needs between gates.
-Gates are the smaller of `floor(VM CPUs / 6)` and `floor((VM memory - 2 GiB) / (2 x the gate figure))`
-(each gate has a container waiting outside the count beside it, priced the same), at least 1;
-sandboxes are those gates plus
-`floor((VM memory - 2 GiB - 2 x gates x the gate figure) / the agent baseline)`, at least 1 and at most
-the smaller of 12 and the VM's CPUs, and the gates never more than the sandboxes.
+Let `Gm` be the higher of the two figures.
+With `g` gates, the sandboxes memory allows are `floor((VM memory - 2 GiB - g x Gm) / the agent baseline)`,
+at least 1 and at most the smaller of 12 and the VM's CPUs.
+`g` runs from 1 up to the smaller of `floor(VM CPUs / 6)` and what memory fits
+(`floor((VM memory - 2 GiB - the agent baseline) / Gm)`), and `size` takes the `g` that leaves the most
+sandboxes: on a tie the larger one, so a VM capped by the ceiling of 12 still gets more gates where they
+cost no sandbox.
+A tight VM gets one gate and queues gates rather than losing agent sandboxes; `maxGates` can still be
+raised by hand.
+The gates are never more than the sandboxes.
 The 2 GiB headroom and the 6 CPUs a gate wants are assumptions, and are printed with the answer.
 On native Linux Docker the VM's memory is the whole host's, so the 2 GiB covers less: the desktop
 and everything else share it.
@@ -146,8 +151,13 @@ and everything else share it.
 A ticket waiting for or in its gates keeps its container outside the sandbox limit (above), so the
 VM can hold more containers than `maxSandboxes`: at most `maxGates` more, across the machine (ADR
 0001).
-So the pool is `maxSandboxes + maxGates` containers, and `size`, doctor and the run's start line
-price those `maxGates` extra containers at the gate figure too.
+So the pool is `maxSandboxes + maxGates` containers.
+A gate takes a machine-wide gates slot, so at most `maxGates` of them run a gate at once, however they
+split between counted and uncounted; every other one is between gates.
+`size`, doctor and the run's start line price `maxGates` containers at the higher of the gate figure
+and the agent baseline, and `maxSandboxes` at the agent baseline.
+The mid-run base check's extra sandbox opens a container beside a ticket's own and is not priced, so
+the bound is the pool's, not a hard one.
 
 The two figures are **measured** once runs have been recorded, and both assumed (1.5 GiB, and the
 answer says so) until then.
@@ -237,12 +247,11 @@ A line records that it was written this way (`sampled`): the anonymous figures o
 which may hold a reading taken after the gates, are not used, and a figure under 256 MiB is a
 sandbox at rest and does not count either, so those runs are priced from the peak until a newer run
 has recorded them.
-A VM whose memory less the headroom is under two gate figures (a gate sandbox and the container
-waiting beside it) is told it cannot fit one gate sandbox; the pool keeps 1 and 1.
+A VM whose memory less the headroom is under one gate container plus one agent sandbox is told it
+fits no gate; the pool keeps 1 and 1.
 When the gate figure is `anonMib`, the agent baseline is not the cache-inclusive `agentMib` and the
-effective limits, priced the same way (`min(maxGates, maxSandboxes)` gates at the gate figure, `maxGates`
-more containers at the gate figure for the tickets waiting for a gates slot outside the count, the
-other sandboxes at the agent baseline), need more than the VM's memory less the headroom, doctor and
+effective limits, priced the same way (`maxGates` containers at the higher of the gate figure and the
+agent baseline, `maxSandboxes` at the agent baseline), need more than the VM's memory less the headroom, doctor and
 the run's start line warn, naming both numbers and the `config.json` key (or the `SANDCASTLE_MAX_*`
 variable that overrides it).
 From `memory.peak` alone (the gate's or the agent baseline's) or the assumed figures nothing is
