@@ -1986,6 +1986,28 @@ export const findRun = (root: string, value: string): any => {
   throw new OperatorError(`No run recorded with pid or start time \`${value}\`.${lines.length ? `\nThe latest ${lines.length} run(s) it knows:\n${lines.join("\n")}` : "\nNo run is recorded yet."}`);
 };
 
+/**
+ * The root whose `.sandcastle/logs/run.json` `sandcastle report` reads. A linked worktree has none of its own (the logs are
+ * gitignored, so a worktree cut from the run's branch starts without them), and the run's record is in the main worktree:
+ * there `main` is set, and the caller reads and runs from that path. A root with its own record, a main worktree, or a
+ * project with no run anywhere gives `root` itself, and "No run recorded yet." stands.
+ */
+export const runLogsRoot = (root: string): { root: string; main?: true } => {
+  const recorded = (dir: string) => existsSync(join(dir, ".sandcastle/logs/run.json"));
+  if (recorded(root)) return { root };
+  try {
+    const gitDir = sh("git", ["rev-parse", "--path-format=absolute", "--git-dir"], root);
+    const common = sh("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], root);
+    if (gitDir === common) return { root };
+    const first = sh("git", ["worktree", "list", "--porcelain"], root).split("\n")[0] ?? "";
+    const main = first.startsWith("worktree ") ? first.slice("worktree ".length) : "";
+    if (main && recorded(main)) return { root: main, main: true };
+  } catch {
+    // Not a repository git can read here (or git older than 2.31): read this root, as before.
+  }
+  return { root };
+};
+
 /** The summary for the project's last recorded run, or for `run`'s record (`sandcastle report --run`). */
 export const closingReport = async (project: Project, turn?: { level: Level; turn: number }, run?: any) => {
   if (!run && !existsSync(join(project.root, ".sandcastle/logs/run.json"))) return "No run recorded yet.";
