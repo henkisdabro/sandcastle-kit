@@ -50,8 +50,8 @@ This repository is sandcastle-kit itself. `AGENTS.md` is the rule book: read it 
   the gates' (it takes over six minutes).
 - **Do not edit `CHANGELOG.md`**, even where AGENTS.md or the ticket asks for a line: tickets in one
   run all add at the same spot and would conflict at landing. The maintainer writes the entries
-  from the run's closing summary: give each line in a `<changelog>...</changelog>` tag in your final
-  message, as the prompt asks, starting `Added:`, `Changed:` or `Fixed:` - and a line starting
+  from the run's closing summary: give each line as an item of your report's `changelog` field, as
+  the prompt asks, starting `Added:`, `Changed:` or `Fixed:` - and a line starting
   `Upgrading:` for a change AGENTS.md -> Conventions gives an **Upgrading** note, saying what an
   existing project must do (the `skill/update.md` step, if it needs one, is still yours to write).
 - **New tests go in a new file** under `test/`, named for what it tests (`test/preflight.test.ts`),
@@ -70,4 +70,4 @@ This repository is sandcastle-kit itself. `AGENTS.md` is the rule book: read it 
   grep for both (`^✖|^FAIL \[`), or a red run can show no matching line.
 - **A nested `claude` has no login here.** The sandbox carries no Claude credentials, so
   `claude --plugin-dir mod` stops at the login screen and the mod's drawn output cannot be seen.
-  `claude plugin test mod` is the check; the look goes in an `<ungated>` line.
+  `claude plugin test mod` is the check; the look goes in your report's `ungated` field.

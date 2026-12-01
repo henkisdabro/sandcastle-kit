@@ -107,7 +107,7 @@ test("sandcastle updated --declined records every key it is given", () => {
 });
 
 test("the update action names each declinable step by key, reads declined, and records it in step 4", () => {
-  for (const key of ["herdr-plugin", "claude-mod", "hook-tests", "generated", "gate-token", "autonomy-drain", "touches-lines", "api-key", "upgrading-line"]) {
+  for (const key of ["herdr-plugin", "claude-mod", "hook-tests", "generated", "gate-token", "autonomy-drain", "touches-lines", "api-key", "upgrading-line", "report-fields"]) {
     assert.ok(SKILL.includes(`**\`${key}\`**`), `skill/update.md names no bold key ${key}`);
   }
   assert.match(SKILL, /`declined` in `\.sandcastle\/\.run\/kit-updated`/);

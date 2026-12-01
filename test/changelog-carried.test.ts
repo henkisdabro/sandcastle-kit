@@ -1,6 +1,6 @@
 // `changelog: true`: a green branch that did not land in its own run (held, a conflict at landing, a
 // stopped run) lands in a later one as land-only, with no implementer or review to give its
-// `<changelog>` lines again: its head record carries them, or they reach no closing summary. Plain
+// `changelog` lines again: its head record carries them, or they reach no closing summary. Plain
 // temp directories; no git, Docker, model or network. The pipeline that writes and reads them is
 // driven in test/pipeline.test.ts.
 //

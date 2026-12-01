@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -48,7 +49,7 @@ const RED: GateRun = (() => {
 })();
 
 const CAVEAT = "I did not check that the wait tests fail without their changes.";
-const MESSAGE = `Added the wait report.\n\nChanged src/wait.ts and test/wait.test.ts.\n\n${CAVEAT}\n\n<unmet>Nothing is left.</unmet>\n<changelog>Added: the wait is reported.</changelog>\n<promise>COMPLETE</promise>`;
+const MESSAGE = `Added the wait report.\n\nChanged src/wait.ts and test/wait.test.ts.\n\n${CAVEAT}\n\n<promise>COMPLETE</promise>`;
 
 /** What Sandcastle makes of a prompt file and the arguments a pass gave it: each `{{NAME}}` replaced in one pass. */
 const filled = (promptFile: string, args: Record<string, string>) =>
@@ -71,7 +72,7 @@ const harness = () => {
   const prompts = renderPrompts(project as unknown as Parameters<typeof renderPrompts>[0], makeTracker(project as unknown as Parameters<typeof makeTracker>[0]));
 
   const passes: { name: string; promptFile: string; args: Record<string, string> }[] = [];
-  const agents: Record<string, (worktree: string) => string> = {};
+  const agents: Record<string, (worktree: string) => Answer> = {};
   const gates: GateRun[] = [];
   const open = async (branch: string): Promise<Box> => {
     const path = join(TMP, `wt${n++}`);
@@ -83,11 +84,11 @@ const harness = () => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (o: { name?: string; promptFile?: string; promptArgs?: Record<string, string> }) => {
+      run: async (o: { agent?: unknown; name?: string; promptFile?: string; promptArgs?: Record<string, string> }) => {
         const name = o.name ?? "";
         passes.push({ name, promptFile: o.promptFile ?? "", args: o.promptArgs ?? {} });
         const before = git(path, "rev-parse", "HEAD");
-        const stdout = agents[name.split("-")[0]]?.(path) ?? "";
+        const stdout = answer(o.agent, agents[name.split("-")[0]]?.(path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
         return { iterations: [], stdout, commits };
       },
@@ -132,12 +133,12 @@ const harness = () => {
 };
 
 /** An implementer that commits a file, saying `say`. */
-const implementing = (say: string) => (wt: string) => {
+const implementing = (say: Answer) => (wt: string) => {
   commit(wt, "a.txt", "a\n");
   return say;
 };
 
-test("the full review's rendered prompt quotes the implementer's whole final message, without its tags", async () => {
+test("the full review's rendered prompt quotes the implementer's whole final message, without its completion signal", async () => {
   const h = harness();
   h.agents.impl = implementing(MESSAGE);
   h.gates.push(GREEN);
@@ -148,7 +149,7 @@ test("the full review's rendered prompt quotes the implementer's whole final mes
   assert.ok(prompt.includes(`> ${CAVEAT}`), `the caveat is quoted:\n${prompt.slice(prompt.indexOf("What the implementer said"))}`);
   assert.doesNotMatch(prompt, /\{\{IMPL_SAID\}\}/);
   assert.ok(prompt.includes("> Changed src/wait.ts and test/wait.test.ts."), "the earlier paragraphs are passed on too");
-  assert.doesNotMatch(prompt, /^> .*<(promise|unmet|changelog)>/m, "the kit's own tags are not part of the quote");
+  assert.doesNotMatch(prompt, /^> .*<promise>/m, "the completion signal is not part of the quote");
 });
 
 test("a review of an implementer that said nothing in prose gets an empty IMPL_SAID", async () => {
@@ -183,7 +184,9 @@ test("the review after a repair is narrow and is not shown the message, and the 
 test("implementerSaidOf keeps every prose paragraph, past tags and fenced blocks", () => {
   assert.equal(implementerSaidOf(MESSAGE), `Added the wait report.\n\nChanged src/wait.ts and test/wait.test.ts.\n\n${CAVEAT}`);
   assert.equal(implementerSaidOf("First.\n\nSecond line one\nsecond line two.\n\n```\ncode\n```\n<promise>COMPLETE</promise>"), "First.\n\nSecond line one\nsecond line two.");
-  assert.equal(implementerSaidOf("<unmet>Left.</unmet>\n<promise>COMPLETE</promise>"), undefined);
+  assert.equal(implementerSaidOf("<promise>COMPLETE</promise>"), undefined);
+  // A pass's outcome comes from its report alone: a tag of the old kinds in prose is prose, and is quoted as it is.
+  assert.equal(implementerSaidOf("<unmet>Left.</unmet>\n<promise>COMPLETE</promise>"), "<unmet>Left.</unmet>");
   assert.equal(implementerSaidOf(""), undefined);
 });
 

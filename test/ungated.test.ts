@@ -1,5 +1,5 @@
-// The reviewer's <ungated> line: how it is read (ungatedOf), how the closing summary lists a
-// merged ticket that carries one, and that the review prompt asks for it. No repo for most of it;
+// The reviewer's report `ungated` items: how they are read (`saidOf`), how the closing summary lists a
+// merged ticket that carries one, and that the review prompt asks for them. No repo for most of it;
 // no Docker, model or network.
 //
 //   pnpm test:file test/ungated.test.ts
@@ -10,16 +10,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Project } from "../src/config.ts";
+import { emptyReport } from "./fake-report.ts";
 
 // Importing run.ts must not read the real user config or take real cache slots.
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { ungatedOf } = await import("../src/burndown.ts");
+const { saidOf } = await import("../src/burndown.ts");
 const { renderPrompts } = await import("../src/run.ts");
 const { makeTracker } = await import("../src/tracker.ts");
 const { render } = await import("../src/report.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 type Facts = import("../src/report.ts").Facts;
+
+/** What a pass whose report has these `ungated` items said (`saidOf`). */
+const ungatedOf = (...items: string[]) => saidOf([emptyReport({ ungated: items })]).ungated;
 
 const facts = (over: Partial<Facts> = {}): Facts => ({
   base: "main",
@@ -47,19 +51,25 @@ const body = (text: string, heading: string) => {
   return lines.slice(at + 1, next < 0 ? undefined : next).join("\n");
 };
 
-test("ungatedOf reads one tag, and the last of two", () => {
-  assert.equal(ungatedOf("done.\n<ungated>open the page</ungated>\n"), "open the page");
-  assert.equal(ungatedOf("<ungated>first</ungated>\nthen\n<ungated>second</ungated>"), "second");
+test("the report's ungated items are one note, in order", () => {
+  assert.equal(ungatedOf("open the page"), "open the page");
+  assert.equal(ungatedOf("first", "second"), "first; second");
 });
 
-test("ungatedOf ignores the placeholder, an empty tag and no tag", () => {
-  assert.equal(ungatedOf("<ungated>...</ungated>"), undefined);
-  assert.equal(ungatedOf("<ungated>  </ungated>"), undefined);
-  assert.equal(ungatedOf("nothing to flag"), undefined);
+test("the placeholder, an empty item and no item give no note, and a pass with no report gives none either", () => {
+  assert.equal(ungatedOf("..."), undefined);
+  assert.equal(ungatedOf("  "), undefined);
+  assert.equal(ungatedOf(), undefined);
+  assert.equal(saidOf([]).ungated, undefined);
 });
 
-test("ungatedOf makes one line of a multi-line tag", () => {
-  assert.equal(ungatedOf("<ungated>open the page\n   and check\tpage 2</ungated>"), "open the page and check page 2");
+test("only the last report's ungated items count: an earlier iteration's are the last one's to restate", () => {
+  assert.equal(saidOf([emptyReport({ ungated: ["early"] }), emptyReport({ ungated: ["late"] })]).ungated, "late");
+  assert.equal(saidOf([emptyReport({ ungated: ["early"] }), emptyReport()]).ungated, undefined);
+});
+
+test("an item that spans lines is one line", () => {
+  assert.equal(ungatedOf("open the page\n   and check\tpage 2"), "open the page and check page 2");
 });
 
 test("a merged ticket with an ungated line is listed under Needs you, once, and counted", () => {
@@ -101,8 +111,8 @@ test("a merged ticket whose close failed and that has an ungated line counts onc
   assert.match(out, / - 1 need you - /);
 });
 
-test("the review prompt asks for the <ungated> line and gains no placeholder", (t) => {
-  assert.ok(readFileSync(join(import.meta.dirname, "../prompts/review.md"), "utf8").includes("<ungated>...</ungated>"));
+test("the review prompts ask for `ungated` items and gain no placeholder", (t) => {
+  assert.ok(readFileSync(join(import.meta.dirname, "../prompts/review.md"), "utf8").includes("`ungated`"));
   const root = mkdtempSync(join(tmpdir(), "sandcastle-ungated-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const project: Project = {
@@ -126,7 +136,7 @@ test("the review prompt asks for the <ungated> line and gains no placeholder", (
   const paths = renderPrompts(project, makeTracker(project));
   for (const file of [paths.review, paths.rereview]) {
     const text = readFileSync(file, "utf8");
-    assert.ok(text.includes("<ungated>...</ungated>"), file);
+    assert.ok(text.includes("`ungated`") && !text.includes("<ungated>"), file);
     assert.ok(!text.includes("{{KIT_"), file);
   }
 });

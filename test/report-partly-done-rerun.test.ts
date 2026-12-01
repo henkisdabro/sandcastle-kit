@@ -1,6 +1,6 @@
 // A ticket that landed with a criterion left undone stays open and queued, so the next run takes it:
 // the closing summary lists it under Runnable now, the autonomy loop counts it as re-runnable, and
-// the promise matches. When the agent's own `<unmet>` line says the remainder needs a person,
+// the promise matches. When the agent's own `unmet` item says the remainder needs a person,
 // no run is promised: the summary suggests the hold label instead. Ticket files in a temp repo
 // (files tracker) and a made-up run record; no Docker, gh, model calls or network.
 //

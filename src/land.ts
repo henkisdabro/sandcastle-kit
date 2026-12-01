@@ -375,7 +375,7 @@ export const landTicket = async (
         `${project.gates.map((g) => g.name).join(", ")} all green on the merge.`;
       const generated = files.length ? ` Conflicts in generated files (${files.join(", ")}) were resolved by running ${regen.map((c) => `\`${c}\``).join(", ")}.` : "";
       if (unmet) {
-        // As a run lands a branch that says `<unmet>`: merged, the ticket left open with the criterion on it.
+        // As a run lands a branch whose report has an `unmet` item: merged, the ticket left open with the criterion on it.
         const left = `${merged} **Left open: an acceptance criterion is unmet.** ${unmet}\n\n${remainderNote(unmet, "`sandcastle run`")}${generated}`;
         try {
           tracker.comment(id, left);

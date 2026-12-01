@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, afterEach, test } from "node:test";
+import { feedReport } from "./fake-report.ts";
 import { cleanup, RUN_ID, slots } from "./pool-sim.ts";
 import { quietly } from "./quiet.ts";
 
@@ -79,10 +80,11 @@ const harness = (o: { duringWait?: (root: string) => void } = {}) => {
         const r = spawnSync("sh", ["-c", cmd.replace(/^timeout -k \d+ \d+ /, "")], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const before = git(path, "rev-parse", "HEAD");
         agents[(opts.name ?? "").split("-")[0]]?.(path);
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
+        feedReport(opts.agent);
         return { iterations: [], stdout: "", commits };
       },
       close: async () => {

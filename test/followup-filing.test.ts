@@ -1,11 +1,11 @@
-// Out-of-scope problems the agents name in `<followup>title - evidence</followup>` lines reach the
+// Out-of-scope problems the agents name in their reports' `followups` (`title - evidence`) reach the
 // tracker: an agent that left one in the prose of its final message lost it, because nobody reads
-// that message. The pipeline reads the lines of every pass, the run files each as a ticket for triage
+// that message. The pipeline reads the items of every pass, the run files each as a ticket for triage
 // through the project's tracker (once per title), and the closing summary lists them under Needs you.
 // A dry run files none. A temp repo, scripted agent passes, a fake `gh` first on PATH (plain sh, the
 // same on macOS and Linux) and ticket files; no Docker, model or network.
 //
-//   pnpm test:file test/followup-tags.test.ts
+//   pnpm test:file test/followup-filing.test.ts
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -13,6 +13,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer, reporting } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -55,7 +56,7 @@ const repo = () => {
 };
 
 /** One ticket's pipeline over a temp repo, its agent passes answering with `say[kind]`, every gate green. */
-const pipelineSaying = async (id: string, say: Record<string, string>) => {
+const pipelineSaying = async (id: string, say: Record<string, Answer>) => {
   const root = repo();
   const prompts = Object.fromEntries(
     ["implement", "review", "repair", "rereview", "remerge", "resolve"].map((kind) => {
@@ -73,12 +74,12 @@ const pipelineSaying = async (id: string, say: Record<string, string>) => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const kind = (opts.name ?? "").split("-")[0];
         const before = git(path, "rev-parse", "HEAD");
         if (kind === "impl") commit(path, "work.txt", "work\n");
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
-        return { iterations: [], stdout: say[kind] ?? "", commits };
+        return { iterations: [], stdout: answer(opts.agent, say[kind]), commits };
       },
       close: async () => {
         git(root, "worktree", "remove", "--force", path);
@@ -130,15 +131,17 @@ const recording = () => {
 const direct = async (fn: () => string) => fn();
 const anyPath = () => true;
 
-const IMPL =
-  "Done.\n\n" +
-  "<followup>run-shards.sh leaves its background shards running on TERM - test/run-shards.sh:40 traps INT only</followup>\n" +
-  "<promise>COMPLETE</promise>\n";
-const REVIEW =
-  "Reviewed; nothing to change.\n\n" +
-  "<followup>full-check.sh Linux leg has no time limit - test/full-check.sh:88 runs docker with no timeout</followup>\n" +
-  // The same problem the implementer named: one ticket, not two.
-  "<followup>Run-shards.sh leaves its background  shards running on TERM - seen again in review</followup>\n";
+const IMPL = reporting({ followups: ["run-shards.sh leaves its background shards running on TERM - test/run-shards.sh:40 traps INT only"] }, "Done.\n");
+const REVIEW = reporting(
+  {
+    followups: [
+      "full-check.sh Linux leg has no time limit - test/full-check.sh:88 runs docker with no timeout",
+      // The same problem the implementer named: one ticket, not two.
+      "Run-shards.sh leaves its background  shards running on TERM - seen again in review",
+    ],
+  },
+  "Reviewed; nothing to change.\n",
+);
 
 test("two sessions' follow-ups become two tickets for triage, each naming its source ticket and phase, a duplicate title filed once", async () => {
   const followUps = await pipelineSaying("7", { impl: IMPL, review: REVIEW });
@@ -163,11 +166,12 @@ test("a dry run files no follow-up and returns them for the summary to list", as
   assert.deepEqual(listed, [{ title: "run-shards.sh leaves its background shards running on TERM", from: "8", phase: "implement", evidence: "test/run-shards.sh:40 traps INT only" }]);
 });
 
-test("a follow-up named in prose, in a fenced block or as the echoed placeholder is not filed", async () => {
+test("a follow-up named in prose, as a tag of the old kind or as the echoed placeholder is not filed", async () => {
   const followUps = await pipelineSaying("9", {
-    impl:
-      "I could put it in a <followup>x - y</followup> tag mid-sentence.\n\n```\n<followup>an example - in a fence</followup>\n```\n\n" +
-      "<followup>title - one line of evidence</followup>\n<followup>...</followup>\n",
+    impl: reporting(
+      { followups: ["title - one line of evidence", "...", "  "] },
+      "I could put it in a <followup>x - y</followup> tag mid-sentence.\n\n<followup>a tag on a line of its own - no longer read</followup>\n",
+    ),
   });
   assert.deepEqual(followUps, []);
 });
@@ -250,13 +254,15 @@ test("with GitHub, a follow-up is a gh issue carrying the triage label, filed wi
   }
 });
 
-test("the implement, review and repair prompts ask for <followup> lines and no longer for gh issue create", () => {
+test("the implement, review and repair prompts ask for `followups` items and no longer for gh issue create", () => {
   const root = repo();
   const project = { root, name: "fixture", baseBranch: "main", label: "ready-for-agent", setup: [], lean: { keep: [], dropHooks: [] }, gates: [{ name: "unit", command: "true" }], hookTests: [], land: "merge", generated: [], implement: {}, review: {}, repair: {}, tracker: fakeTracker() } as unknown as Project;
   const paths = renderPrompts(project, makeTracker(project));
   for (const kind of ["implement", "review", "rereview", "remerge", "repair"] as const) {
     const text = readFileSync(paths[kind], "utf8");
-    assert.ok(text.includes("<followup>title - one line of evidence</followup>"), kind);
+    assert.ok(text.includes("`followups`"), kind);
+    assert.ok(text.includes("title - one line of evidence"), kind);
+    assert.ok(!text.includes("<followup>"), kind);
     assert.ok(!text.includes("gh issue create --label"), kind);
   }
 });

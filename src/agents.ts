@@ -60,11 +60,12 @@ export const CROSS_REVIEW_MODEL = process.env.CROSS_REVIEW_MODEL ?? "gpt-6-astra
 const CROSS_REVIEW_EFFORT = CROSS.on ? CROSS.effort : "high";
 
 /**
- * Claude passes and the Codex cross-review also return a schema-validated report (`container/report.schema.json`), which a pass's
- * readers prefer to the own-line tags. On unless `REPORT_SCHEMA=0` (an environment variable only, the way out for one release, until the
- * tag fallback goes): then a run is what it was before #820 - the same command, the same readers, no timings field.
+ * The line a run prints once, at its start, when `REPORT_SCHEMA` is set at all (#912): the switch that turned the report schema
+ * off for one release has gone, and every agent pass returns its schema report (`container/report.schema.json`). Nothing else
+ * reads the variable. The `run` command prints it, not `burndown()`, which runs once per autonomy turn.
  */
-export const REPORT_SCHEMA = process.env.REPORT_SCHEMA !== "0";
+export const reportSchemaGone = (env: Record<string, string | undefined>): string | undefined =>
+  env.REPORT_SCHEMA === undefined ? undefined : "REPORT_SCHEMA has gone: every agent pass returns its schema report (#912). Unset it.";
 
 /**
  * The grace window, in seconds, the library gives a Claude pass between its completion signal and its `result` line, set on every
@@ -225,17 +226,17 @@ export const reportFrom = (value: unknown): { report: Report } | { missing: stri
   return { report: value as Report };
 };
 
-/** What the capture knows of a pass's last iteration (`ReportCapture.read`). */
+/** What the capture knows of a pass (`ReportCapture.read`): the last iteration's facts, and every iteration's reports. */
 export type ReportFacts = {
-  /** The report, when a valid one came. */
+  /** The last iteration's report, when a valid one came. */
   report?: Report;
+  /** Every iteration's valid report, oldest first, the last iteration's included: a follow-up or changelog line an earlier iteration gave is still filed (`saidOf`). */
+  reports: Report[];
   /**
    * Why none did. Claude: `no result line`, `no structured_output`, `retries exhausted` or `invalid: <what>`. Codex: `no agent message`,
    * `not JSON`, `invalid: <what>` or, when the stream held a `turn.failed`, `failed: <its error code>`.
    */
   missing?: string;
-  /** The iteration's output by the library's rule: the `result` text, else the `text` events. */
-  output: string;
   /** The `StructuredOutput` tool calls seen. A Codex pass has no such calls, so it leaves this out. */
   tries?: number;
   /** The `result` line's `num_turns`. */
@@ -252,14 +253,14 @@ export type ReportFacts = {
 type StreamEvent = { type: string; text?: string; result?: string };
 
 /**
- * Keeps, from one pass's stream, the report and the timing the schema's rollout needs measured (#820). `reset()` at each
- * command (a pass that runs again starts clean), `line()` for each stream line with the events the library parsed from
- * it, `finish()` when the pass returns or throws, `read()` for the facts. The clock is a parameter for a test.
+ * Keeps, from one pass's stream, the reports and the timing the schema's rollout needs measured (#820). `begin()` when the
+ * pass starts a run of the agent (a usage-limit retry starts a fresh list), `reset()` at each command (each iteration
+ * starts clean, and keeps the finished one's report if it saw a line), `line()` for each stream line with the events the
+ * library parsed from it, `finish()` when the pass returns or throws, `read()` for the facts. The clock is a parameter for a test.
  */
 export const reportCapture = (now: () => number = Date.now) => {
   type State = {
-    texts: string;
-    resultText?: string;
+    lines: number;
     accumulated: string;
     structured?: { value: unknown };
     subtype?: string;
@@ -272,22 +273,35 @@ export const reportCapture = (now: () => number = Date.now) => {
     silenceMs: number;
     endedAt?: number;
   };
-  const fresh = (): State => ({ texts: "", accumulated: "", sawResult: false, tries: 0, silenceMs: 0 });
+  const fresh = (): State => ({ lines: 0, accumulated: "", sawResult: false, tries: 0, silenceMs: 0 });
   let s = fresh();
+  // The finished iterations' valid reports, oldest first.
+  let kept: Report[] = [];
+  const found = (): { report: Report } | { missing: string } => {
+    if (!s.sawResult) return { missing: "no result line" };
+    if (s.subtype === "error_max_structured_output_retries") return { missing: "retries exhausted" };
+    if (!s.structured) return { missing: "no structured_output" };
+    return reportFrom(s.structured.value);
+  };
   return {
+    begin() {
+      kept = [];
+      s = fresh();
+    },
     reset() {
+      // An iteration that saw no line (a command built and never run) gave nothing to keep.
+      if (s.lines > 0) {
+        const f = found();
+        if ("report" in f) kept.push(f.report);
+      }
       s = fresh();
     },
     line(raw: string, events: readonly StreamEvent[]) {
       const at = now();
+      s.lines++;
       for (const e of events) {
-        if (e.type === "text" && typeof e.text === "string") {
-          s.texts += e.text;
-          s.accumulated += e.text;
-        } else if (e.type === "result" && typeof e.result === "string") {
-          s.resultText = e.result;
-          s.accumulated += e.result;
-        }
+        if (e.type === "text" && typeof e.text === "string") s.accumulated += e.text;
+        else if (e.type === "result" && typeof e.result === "string") s.accumulated += e.result;
       }
       let isResult = false;
       if (raw.includes('"type":"result"') || raw.includes("StructuredOutput")) {
@@ -322,13 +336,8 @@ export const reportCapture = (now: () => number = Date.now) => {
       s.endedAt ??= at;
     },
     read(): ReportFacts {
-      const output = s.resultText ? s.resultText : s.texts;
-      let found: { report: Report } | { missing: string };
-      if (!s.sawResult) found = { missing: "no result line" };
-      else if (s.subtype === "error_max_structured_output_retries") found = { missing: "retries exhausted" };
-      else if (!s.structured) found = { missing: "no structured_output" };
-      else found = reportFrom(s.structured.value);
-      const facts: ReportFacts = { ...found, output, tries: s.tries, ...(s.turns !== undefined ? { turns: s.turns } : {}) };
+      const last = found();
+      const facts: ReportFacts = { ...last, reports: [...kept, ...("report" in last ? [last.report] : [])], tries: s.tries, ...(s.turns !== undefined ? { turns: s.turns } : {}) };
       if (s.signalAt !== undefined) {
         if (s.resultAt !== undefined) {
           facts.gapMs = s.resultAt - s.signalAt;
@@ -367,8 +376,6 @@ const failedReason = (line: { error?: { message?: unknown }; message?: unknown }
 export const codexReportCapture = (now: () => number = Date.now): ReportCapture => {
   type State = {
     lines: number;
-    texts: string;
-    resultText?: string;
     accumulated: string;
     lastMessage?: { found: ReturnType<typeof reportFrom>; at: number; silenceMs: number };
     reportLine?: number;
@@ -378,23 +385,27 @@ export const codexReportCapture = (now: () => number = Date.now): ReportCapture 
     silenceMs: number;
     endedAt?: number;
   };
-  const fresh = (): State => ({ lines: 0, texts: "", accumulated: "", silenceMs: 0 });
+  const fresh = (): State => ({ lines: 0, accumulated: "", silenceMs: 0 });
   let s = fresh();
+  // The finished iterations' valid reports, oldest first.
+  let kept: Report[] = [];
   return {
+    begin() {
+      kept = [];
+      s = fresh();
+    },
     reset() {
+      // An iteration that saw no line (a command built and never run) gave nothing to keep.
+      const last = s.lastMessage?.found;
+      if (s.lines > 0 && last && "report" in last) kept.push(last.report);
       s = fresh();
     },
     line(raw: string, events: readonly StreamEvent[]) {
       const at = now();
       const line = s.lines++;
       for (const e of events) {
-        if (e.type === "text" && typeof e.text === "string") {
-          s.texts += e.text;
-          s.accumulated += e.text;
-        } else if (e.type === "result" && typeof e.result === "string") {
-          s.resultText = e.result;
-          s.accumulated += e.result;
-        }
+        if (e.type === "text" && typeof e.text === "string") s.accumulated += e.text;
+        else if (e.type === "result" && typeof e.result === "string") s.accumulated += e.result;
       }
       let message: string | undefined;
       if (raw.startsWith("{") && (raw.includes('"agent_message"') || raw.includes('"turn.failed"'))) {
@@ -432,10 +443,9 @@ export const codexReportCapture = (now: () => number = Date.now): ReportCapture 
       s.endedAt ??= at;
     },
     read(): ReportFacts {
-      const output = s.resultText ? s.resultText : s.texts;
       let found = s.lastMessage?.found ?? { missing: "no agent message" };
       if ("missing" in found && s.failed) found = { missing: s.failed };
-      const facts: ReportFacts = { ...found, output };
+      const facts: ReportFacts = { ...found, reports: [...kept, ...("report" in found ? [found.report] : [])] };
       if (s.signal !== undefined) {
         const last = s.lastMessage;
         if (last && s.reportLine !== undefined && s.reportLine >= s.signal.line) {
@@ -453,9 +463,9 @@ export const codexReportCapture = (now: () => number = Date.now): ReportCapture 
   };
 };
 
-// One capture per agent made while the report schema is on, found from the agent object a pass was given.
+// One capture per agent, found from the agent object a pass was given.
 const captures = new WeakMap<object, ReportCapture>();
-/** The capture of the agent a pass was given: none with REPORT_SCHEMA=0. */
+/** The capture of the agent a pass was given (none for an agent the kit did not make). */
 export const passReport = (agent: object): ReportCapture | undefined => captures.get(agent);
 
 // Session capture is off: Sandcastle would otherwise copy every sandbox
@@ -486,25 +496,25 @@ const SHORT_CACHE = { [CACHE_TTL_KEY]: "5m" };
 
 const claude = (model: string, effort: Effort, passEnv: Record<string, string> = {}) => {
   const provider = claudeCode(model, { effort, captureSessions: false, env: { ...claudeEnv(), ...passEnv } });
-  const capture = REPORT_SCHEMA ? reportCapture() : undefined;
+  const capture = reportCapture();
   const agent = {
     ...provider,
     buildPrintCommand(options: Parameters<typeof provider.buildPrintCommand>[0]) {
       const printed = provider.buildPrintCommand(options);
-      // Each command is one iteration: the capture describes the last one only.
-      capture?.reset();
+      // Each command is one iteration: the capture keeps the finished one's report and describes the last one's facts.
+      capture.reset();
       const tooled = withTools(printed.command, TOOLS);
       const command = ATTRIBUTION ? tooled : withFlag(tooled, `--settings ${shq(JSON.stringify(NO_ATTRIBUTION))}`, "--settings flag", "claude");
-      return { ...printed, command: capture ? withSchema(command, reportSchemaJson()) : command };
+      return { ...printed, command: withSchema(command, reportSchemaJson()) };
     },
     parseStreamLine(line: string) {
       const events = provider.parseStreamLine(line);
-      capture?.line(line, events);
+      capture.line(line, events);
       const usage = line.includes('"type":"result"') ? resultUsage(line) : undefined;
       return usage ? [...events, { type: "usage" as const, usage }] : events;
     },
   };
-  if (capture) captures.set(agent, capture);
+  captures.set(agent, capture);
   return agent;
 };
 
@@ -664,28 +674,29 @@ export const reviewWithFallback = <T>(
 // there. The exit code is codex's own; the library's parser drops the line as it does any it does not know.
 const codexAgent = (model: string, effort: Exclude<Effort, "max">) => {
   const provider = codex(model, { effort, captureSessions: false });
-  const capture = REPORT_SCHEMA ? codexReportCapture() : undefined;
+  const capture = codexReportCapture();
   const agent = {
     ...provider,
     buildPrintCommand(options: Parameters<typeof provider.buildPrintCommand>[0]) {
       const printed = provider.buildPrintCommand(options);
-      // Each command is one iteration: the capture describes the last one only.
-      capture?.reset();
-      const command = capture ? withOutputSchema(printed.command) : printed.command;
+      // Each command is one iteration: the capture keeps the finished one's report and describes the last one's facts.
+      capture.reset();
+      const command = withOutputSchema(printed.command);
       return { ...printed, command: `${command}; rc=$?; ${CODEX_RATE_LIMITS_READOUT}; exit $rc` };
     },
     parseStreamLine(line: string) {
       const events = provider.parseStreamLine(line);
-      capture?.line(line, events);
+      capture.line(line, events);
       return events;
     },
   };
-  if (capture) captures.set(agent, capture);
+  captures.set(agent, capture);
   return agent;
 };
 
-// The cross-family pass is a second opinion, not a gate: if it fails, the
-// branch still has the Opus review and still has to pass the gates.
+// The cross-family pass is a second opinion, not a gate: if it fails, or returns without a valid report, the
+// branch still has the Opus review and still has to pass the gates. It never holds a ticket (a Claude review that
+// returns with no report does: `noReportHold`, src/burndown.ts).
 // Session capture is off so its sessions stay out of the host's ~/.codex.
 export const crossReview = async <T>(
   label: string,
@@ -694,18 +705,18 @@ export const crossReview = async <T>(
   if (!CROSS_REVIEW) return undefined;
   const agent = codexAgent(CROSS_REVIEW_MODEL, CROSS_REVIEW_EFFORT);
   try {
-    return await run(agent);
-  } catch (error) {
-    if (!REPORT_SCHEMA) {
-      console.log(`${label}: ${CROSS_REVIEW_MODEL} cross-review failed (${agentFailure(error)}); continuing without it.`);
+    const result = await run(agent);
+    const facts = passReport(agent)?.read();
+    if (!facts?.report) {
+      console.log(`${label}: ${CROSS_REVIEW_MODEL} cross-review gave no report (${facts?.missing ?? "no report"}); continuing without it.`);
       return undefined;
     }
+    return result;
+  } catch (error) {
     // The capture's own reason ("failed: invalid_json_schema") names a refused schema; the library's error says only that the turn failed.
     const reason = passReport(agent)?.read().missing;
     const cause = reason?.startsWith("failed: ") ? reason.slice("failed: ".length) : agentFailure(error);
-    console.log(
-      `${label}: ${CROSS_REVIEW_MODEL} cross-review failed with the report schema on (${cause}); continuing without it - if Codex refused the report schema, every cross-review fails until REPORT_SCHEMA=0 is set.`,
-    );
+    console.log(`${label}: ${CROSS_REVIEW_MODEL} cross-review failed (${cause}); continuing without it.`);
     return undefined;
   }
 };

@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after } from "node:test";
+import { type Answer, answer } from "./fake-report.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
@@ -46,7 +47,7 @@ export const CLOCK = red("FAIL  test/clock.test.ts > rolls over at midnight\n1 f
  * `recordedGreen` is the green-base record's answer for the base's tip; without it the pipeline is given no record.
  * `repairAttempts` is `repair.attempts`: one unless a test needs more.
  */
-export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((root: string) => GateRun) = CLOCK, recordedGreen?: () => boolean, repairAttempts = 1) => {
+export const harness = (gateOf: (id: string) => (GateRun | Error)[], baseRun: GateRun | ((root: string) => GateRun) = CLOCK, recordedGreen?: () => boolean, repairAttempts = 1, agentsWrite = true) => {
   const root = join(TMP, `repo${n++}`);
   mkdirSync(root);
   git(root, "init", "-q", "-b", "main");
@@ -66,17 +67,24 @@ export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((
   const baseRuns: string[] = [];
   const toldRed: string[][] = [];
   const lines: string[] = [];
-  // What the passes' `<followup>` lines reached the run's book as (`ctx.followUps`).
+  // What the passes' `followups` items reached the run's book as (`ctx.followUps`).
   const followUps: import("../src/burndown.ts").FollowUp[] = [];
-  const gates = new Map<string, GateRun[]>();
+  const gates = new Map<string, (GateRun | Error)[]>();
+  // Every agent pass's name, in order, and the ticket's notes (`ctx.notes`: a hold's text is here).
+  const passes: string[] = [];
+  const notes: Ctx["notes"] = [];
   const kernel = { oom: 0, kills: 0 };
-  const agents: Record<string, (id: string, worktree: string) => string | void> = {
+  // What each kind of pass returns: its final message, or one with the pass's report (`reporting`, `{ report: null }` for none). A valid empty report unless a test says otherwise.
+  const agents: Record<string, (id: string, worktree: string) => Answer> = {
     impl: (id, wt) => commit(wt, `src/ticket-${id}.ts`, `${id}\n`),
   };
 
   const open = async (branch: string): Promise<Box> => {
     const path = join(TMP, `wt${n++}`);
-    git(root, "worktree", "add", "-q", "-b", branch, path, "main");
+    // A later attempt of a ticket reopens the branch the earlier one left.
+    const exists = spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: root }).status === 0;
+    if (exists) git(root, "worktree", "add", "-q", path, branch);
+    else git(root, "worktree", "add", "-q", "-b", branch, path, "main");
     return {
       worktreePath: path,
       exec: async (cmd: string) => {
@@ -86,13 +94,14 @@ export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { name?: string; agent?: unknown }) => {
         const [kind, id] = (opts.name ?? "").split("-");
+        passes.push(opts.name ?? "");
         if (kind === "repair") repairs.push(id);
         const before = git(path, "rev-parse", "HEAD");
-        const said = agents[kind]?.(id, path);
+        const stdout = answer(opts.agent, agents[kind]?.(id, path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
-        return { iterations: [], stdout: typeof said === "string" ? said : "", commits };
+        return { iterations: [], stdout, commits };
       },
       close: async () => {
         git(root, "worktree", "remove", "--force", path);
@@ -108,7 +117,7 @@ export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((
   const log = console.log;
   const pipeline = createPipeline({
     project,
-    tracker: { ref: (id: string) => `#${id}`, agentsWrite: true, promptArgs: () => ({}), reopenedSince: () => false } as unknown as Ctx["tracker"],
+    tracker: { ref: (id: string) => `#${id}`, agentsWrite, promptArgs: () => ({}), reopenedSince: () => false } as unknown as Ctx["tracker"],
     runId: "2026-10-05T00:00:00.000Z",
     dryRun: false,
     repair: repairAttempts,
@@ -121,6 +130,7 @@ export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((
       gates.set(id, queue);
       const next = queue.shift();
       assert.ok(next, `a gate run of ${id} the test did not expect`);
+      if (next instanceof Error) throw next;
       return next;
     },
     baseGate: async () => {
@@ -142,7 +152,7 @@ export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((
     results: [],
     reds: new Map(),
     reports: new Map(),
-    notes: [],
+    notes,
     took: new Map(),
     keptWorktrees: [],
     tampered: new Map(),
@@ -155,5 +165,5 @@ export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((
       console.log = log;
     }
   };
-  return { root, agents, repairs, baseRuns, toldRed, lines, followUps, attempt, kernel };
+  return { root, agents, passes, notes, repairs, baseRuns, toldRed, lines, followUps, attempt, kernel };
 };

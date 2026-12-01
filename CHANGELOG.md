@@ -14,11 +14,23 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 - **A project's `setup` steps now run under the sandbox memory limit.** The limit is set when the
   container starts rather than after the open, so a `setup` step that needed more than the limit
   now fails the open with exit 137. Raise `memory` in `.sandcastle/config.ts` to fix it. (#1026)
+- **A pass's outcome comes from its schema report alone, and a pass with no report holds its
+  ticket.** `REPORT_SCHEMA` has gone: a run that still sets it says so once at its start and goes on.
+  An own-line `<unmet>`, `<changelog>`, `<followup>` or `<ungated>` in an agent's message is no
+  longer read, so a project whose `.sandcastle/rules.md` asks for those tags should reword it to the
+  report's fields (`unmet`, `changelog`, `followups`, `ungated`); `/sandcastle update` offers to. An
+  implement pass with commits, or a Claude review, that returns without a valid report now holds
+  its ticket for a person, where before it landed. (#912)
 
 ### Changed
 
 - The sandbox memory limit is set when the container starts (`docker run --memory`) instead of with
   `docker update` after the open, so the project's `setup` steps run under it. (#1026)
+- A pass's outcome comes from its schema-validated report alone, and follow-ups and changelog lines
+  from every iteration's report are filed (`unmet` and `ungated` from the last). An implement pass
+  with commits or a Claude review that returns no report holds its ticket with its branch kept
+  (read the branch, then `sandcastle requeue <ticket>`); a Codex cross-review with no report is
+  skipped with a line, and a repair or resolve with no report goes on. (#912)
 
 ### Fixed
 

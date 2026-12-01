@@ -1,5 +1,5 @@
 // A green branch that did not land in its own run (a conflict at landing, a stopped run) lands in a
-// later one as land-only, with no implementer or review to say `<unmet>` again: its head record
+// later one as land-only, with no implementer or review to say `unmet` again: its head record
 // carries the criterion, or the later landing would close the ticket. Plain temp directories; no
 // git, Docker, model or network. The pipeline that writes and reads it is driven in test/pipeline.test.ts.
 //

@@ -9,15 +9,17 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { emptyReport } from "./fake-report.ts";
 
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { addChangelog } = await import("../src/burndown.ts");
+const { addChangelog, saidOf } = await import("../src/burndown.ts");
 const { renderPrompts } = await import("../src/run.ts");
 const { makeTracker } = await import("../src/tracker.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 
-const tag = (...lines: string[]) => lines.map((l) => `<changelog>${l}</changelog>`).join("\n");
+/** What a pass whose report has these `changelog` items gave (`saidOf`). */
+const tag = (...lines: string[]) => saidOf([emptyReport({ changelog: lines })]).changelog;
 
 test("a narrow pass's line is added to the implementer's, not a replacement of them", () => {
   const lines: string[] = [];
@@ -33,10 +35,10 @@ test("a narrow pass that repeats a line already there does not show it twice", (
   assert.deepEqual(lines, ["Added: a key", "Fixed: a crash"]);
 });
 
-test("a narrow pass that gives none, or only a dropped tag, leaves the set standing and counts the drop", () => {
+test("a narrow pass that gives none, or only a dropped item, leaves the set standing and counts the drop", () => {
   const lines: string[] = [];
   addChangelog(lines, tag("Added: a key"));
-  assert.equal(addChangelog(lines, "Nothing.", true), 0);
+  assert.equal(addChangelog(lines, tag(), true), 0);
   assert.equal(addChangelog(lines, tag("Fixed: a commit 3f2a9c1d in it"), true), 1);
   assert.deepEqual(lines, ["Added: a key"]);
 });

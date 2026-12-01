@@ -1,4 +1,4 @@
-// The report schema (#820, on unless REPORT_SCHEMA=0): Claude passes also return a schema-validated report. The schema file, the flag on the
+// The report schema (#820, always on since #912): Claude passes also return a schema-validated report. The schema file, the flag on the
 // agent's command, and the capture that keeps the `structured_output` of the stream's `result` line with when the
 // completion signal and that line came. No Docker, model or network: the stream lines are hand-built and the
 // capture's clock is a variable.
@@ -14,10 +14,6 @@ import { test } from "node:test";
 import { claudeCode } from "@ai-hero/sandcastle";
 
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-rs-xdg-"));
-// The switch is read at import: one instance of the module with REPORT_SCHEMA=0, one with the default (on).
-process.env.REPORT_SCHEMA = "0";
-const off = (await import(new URL("../src/agents.ts?off", import.meta.url).href)) as typeof import("../src/agents.ts");
-delete process.env.REPORT_SCHEMA;
 const on = await import("../src/agents.ts");
 const { COMPLETION_SIGNAL, passReport, reportCapture, reportFrom } = on;
 
@@ -59,19 +55,14 @@ test("the schema names the five fields the tags carry, and describes each", () =
 const options = { prompt: "do the ticket", dangerouslySkipPermissions: true };
 const quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
-test("with REPORT_SCHEMA=0, a Claude pass's command is what it was", () => {
-  const { command } = off.implAgent().buildPrintCommand(options);
-  assert.equal(command, "claude --print --verbose --dangerously-skip-permissions --output-format stream-json --tools 'Bash,Read,Edit,Write,TaskStop' --model 'claude-sonnet-5-5' --effort high");
-  assert.equal(passReport(off.implAgent()), undefined);
-  assert.equal(off.REPORT_SCHEMA, false);
-});
-
-test("by default, the command carries the compact schema right after --output-format stream-json", () => {
+test("a Claude pass's command carries the compact schema right after --output-format stream-json", () => {
   const compact = JSON.stringify(schema);
   const { command } = on.implAgent().buildPrintCommand(options);
   assert.ok(command.includes(` --output-format stream-json --json-schema ${quoted(compact)} --tools `));
-  assert.equal(command.replace(` --json-schema ${quoted(compact)}`, ""), off.implAgent().buildPrintCommand(options).command);
-  assert.equal(on.REPORT_SCHEMA, true);
+  assert.equal(
+    command.replace(` --json-schema ${quoted(compact)}`, ""),
+    "claude --print --verbose --dangerously-skip-permissions --output-format stream-json --tools 'Bash,Read,Edit,Write,TaskStop' --model 'claude-sonnet-5-5' --effort high",
+  );
   // The shell reads the quoted schema back as the one argument, descriptions with apostrophes included.
   const back = execFileSync("sh", ["-c", `printf %s ${quoted(compact)}`], { encoding: "utf8" });
   assert.equal(back, compact);
@@ -120,14 +111,14 @@ const timed = () => {
   };
 };
 
-test("a valid report on the result line comes with its tries, turns and the last output", () => {
+test("a valid report on the result line comes with its tries and turns", () => {
   const c = timed();
   c.feed(said("Working."), 0);
   c.feed(toolUse("StructuredOutput", REPORT), 10);
   c.feed(toolResult("Structured output provided successfully"), 20);
   c.feed(result({ structured_output: REPORT }), 30);
   c.capture.finish(40);
-  assert.deepEqual(c.capture.read(), { report: REPORT, output: `Done.\n\n${COMPLETION_SIGNAL}`, tries: 1, turns: 2, gapMs: 0, silenceMs: 0 });
+  assert.deepEqual(c.capture.read(), { report: REPORT, reports: [REPORT], tries: 1, turns: 2, gapMs: 0, silenceMs: 0 });
 });
 
 test("a report after a validation retry counts both tries", () => {
@@ -182,7 +173,7 @@ test("an invalid report is refused with what is wrong with it", () => {
   assert.equal(facts.missing, "invalid: signal is not the completion signal");
 });
 
-test("each command starts the capture clean: it describes the last iteration only", () => {
+test("each command starts a new iteration: the facts describe the last one, and its report joins the finished ones' only when it saw a line", () => {
   const agent = on.implAgent();
   const capture = passReport(agent);
   assert.ok(capture);
@@ -191,23 +182,46 @@ test("each command starts the capture clean: it describes the last iteration onl
   agent.parseStreamLine(result({ structured_output: REPORT }));
   assert.deepEqual(capture.read().report, REPORT);
   assert.equal(capture.read().tries, 1);
+  // The next iteration: the finished one's report is kept, the new one has seen nothing.
   agent.buildPrintCommand(options);
-  assert.deepEqual(capture.read(), { missing: "no result line", output: "", tries: 0 });
+  assert.deepEqual(capture.read(), { missing: "no result line", reports: [REPORT], tries: 0 });
+  // An iteration that saw no line adds nothing, however many commands were built.
+  agent.buildPrintCommand(options);
+  assert.deepEqual(capture.read().reports, [REPORT]);
 });
 
-test("the last iteration's output is the result text, else the text events", () => {
-  const withResult = timed();
-  withResult.feed(said("Thinking aloud."), 0);
-  withResult.feed(result({ result: "The final message." }), 1);
-  assert.equal(withResult.capture.read().output, "The final message.");
-  const noResult = timed();
-  noResult.feed(said("First. "), 0);
-  noResult.feed(said("Second."), 1);
-  assert.equal(noResult.capture.read().output, "First. Second.");
-  const emptyResult = timed();
-  emptyResult.feed(said("Said it here."), 0);
-  emptyResult.feed(result({ result: "" }), 1);
-  assert.equal(emptyResult.capture.read().output, "Said it here.");
+test("every iteration's valid report is kept, oldest first, and the last iteration's report and missing are the facts'", () => {
+  const second = { ...REPORT, followups: ["another title - evidence"] };
+  const c = timed();
+  c.feed(result({ structured_output: REPORT }), 0);
+  c.capture.reset();
+  // An iteration that gave an invalid report is no report.
+  c.feed(result({ structured_output: { ...REPORT, signal: "done" } }), 1);
+  c.capture.reset();
+  c.feed(result({ structured_output: second }), 2);
+  assert.deepEqual(c.capture.read().reports, [REPORT, second]);
+  assert.deepEqual(c.capture.read().report, second);
+  // A last iteration with none still reads the earlier ones, and says why it has none itself.
+  c.capture.reset();
+  c.feed(said("Gave up."), 3);
+  const facts = c.capture.read();
+  assert.deepEqual(facts.reports, [REPORT, second]);
+  assert.equal(facts.report, undefined);
+  assert.equal(facts.missing, "no result line");
+});
+
+test("begin() starts a fresh list: a pass that runs again (a usage-limit retry) keeps nothing of the run before", () => {
+  const c = timed();
+  c.feed(result({ structured_output: REPORT }), 0);
+  c.capture.reset();
+  c.feed(result({ structured_output: REPORT }), 1);
+  assert.equal(c.capture.read().reports.length, 2);
+  c.capture.begin();
+  assert.deepEqual(c.capture.read(), { missing: "no result line", reports: [], tries: 0 });
+  // The first command of the retry resets again: the cleared run leaves nothing to keep.
+  c.capture.reset();
+  c.feed(result({ structured_output: REPORT }), 2);
+  assert.deepEqual(c.capture.read().reports, [REPORT]);
 });
 
 // ---- the timing
@@ -291,6 +305,5 @@ test("the agent's own parser feeds the capture and still returns the library's e
   const agent = on.implAgent();
   const events = agent.parseStreamLine(said("hello"));
   assert.deepEqual(events, [{ type: "text", text: "hello" }]);
-  assert.equal(passReport(agent)?.read().output, "hello");
-  assert.deepEqual(off.implAgent().parseStreamLine(said("hello")), [{ type: "text", text: "hello" }]);
+  assert.equal(passReport(agent)?.read().missing, "no result line");
 });

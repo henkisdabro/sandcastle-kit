@@ -1,4 +1,4 @@
-// `<changelog>none</changelog>` (or `n/a`, any case, a full stop allowed) is the agents' answer for a change
+// An empty `changelog` list, or the item `none` (or `n/a`, any case, a full stop allowed), is the agents' answer for a change
 // nobody outside the code would notice: it is never a changelog line, a pass that gives only that leaves the
 // earlier set standing, and a ticket left with no line because an agent said none is recorded
 // `changelogNone`, which `report --changelog` lists apart from the tickets with no suggested line. The pipeline
@@ -14,32 +14,37 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { GREEN, commit, harness } from "./base-red-harness.ts";
+import { emptyReport, reporting } from "./fake-report.ts";
 
 process.env.XDG_CONFIG_HOME ??= mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { addChangelog, changelogOf, changelogRead } = await import("../src/burndown.ts");
+const { addChangelog, saidOf } = await import("../src/burndown.ts");
 const { readHeads, renderPrompts } = await import("../src/run.ts");
 const { changelogSince } = await import("../src/report.ts");
 const { makeTracker } = await import("../src/tracker.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 type Project = import("../src/config.ts").Project;
 
-const tag = (...lines: string[]) => lines.map((l) => `<changelog>${l}</changelog>`).join("\n");
+/** What a pass whose report has these `changelog` items gave (`saidOf`). */
+const tag = (...lines: string[]) => saidOf([emptyReport({ changelog: lines })]).changelog;
 
-test("none or n/a alone in a tag is no line, in any case, with or without a full stop", () => {
+test("none or n/a alone in an item is no line, in any case, with or without a full stop", () => {
   for (const said of ["none", "None", "NONE", "none.", "None.", "n/a", "N/A", "n/a.", "  none  "]) {
-    assert.deepEqual(changelogRead(tag(said)), { lines: [], dropped: 0, none: true }, JSON.stringify(said));
-    assert.deepEqual(changelogOf(tag(said)), []);
+    assert.deepEqual(tag(said), { lines: [], why: [], none: true }, JSON.stringify(said));
   }
 });
 
-test("none among real lines is dropped and the real lines stand; a line that merely starts with none is a line", () => {
-  assert.deepEqual(changelogRead(tag("Fixed: a", "none")).lines, ["Fixed: a"]);
-  assert.deepEqual(changelogOf(tag("None of the keys changed")), ["None of the keys changed"]);
-  assert.equal(changelogRead(tag("Fixed: none of the keys")).none, undefined);
-  assert.deepEqual(changelogRead("no tags here"), { lines: [], dropped: 0 });
+test("an empty changelog list is the answer none, and no report at all is no answer", () => {
+  assert.deepEqual(tag(), { lines: [], why: [], none: true });
+  assert.deepEqual(saidOf([]).changelog, { lines: [], why: [] });
 });
 
-test("a pass whose only tag says none leaves the earlier set standing, whatever kind of pass it is", () => {
+test("none among real lines is dropped and the real lines stand; a line that merely starts with none is a line", () => {
+  assert.deepEqual(tag("Fixed: a", "none").lines, ["Fixed: a"]);
+  assert.deepEqual(tag("None of the keys changed").lines, ["None of the keys changed"]);
+  assert.equal(tag("Fixed: none of the keys").none, undefined);
+});
+
+test("a pass whose only item says none leaves the earlier set standing, whatever kind of pass it is", () => {
   for (const narrow of [false, true]) {
     const lines: string[] = [];
     addChangelog(lines, tag("Added: a key"));
@@ -58,16 +63,16 @@ test("the implement and review prompts name the exact form", (t) => {
   };
   const paths = renderPrompts(p, makeTracker(p));
   const texts = Object.fromEntries(["implement", "review", "rereview", "remerge"].map((k) => [k, readFileSync((paths as Record<string, string>)[k], "utf8")]));
-  for (const [kind, text] of Object.entries(texts)) assert.ok(text.includes("`<changelog>none</changelog>`"), `${kind} prompt names the exact form`);
+  for (const [kind, text] of Object.entries(texts)) assert.ok(text.includes("leave `changelog` empty"), `${kind} prompt names the exact form`);
 });
 
 test("a ticket whose agents all said none is recorded changelogNone in the outcome and the head record", async () => {
   const h = harness(() => [GREEN]);
   h.agents.impl = (_id, wt) => {
     commit(wt, "src/a.ts", "a\n");
-    return "Done.\n<changelog>none</changelog>";
+    return reporting({ changelog: ["none"] }, "Done.");
   };
-  h.agents.review = () => "<changelog>None.</changelog>";
+  h.agents.review = () => reporting({ changelog: ["None."] });
   const o = await h.attempt("7");
   assert.equal(o.status, "green");
   assert.equal(o.changelog, undefined, "none is no line");
@@ -79,19 +84,24 @@ test("a reviewer's none does not replace the implementer's lines, and no changel
   const h = harness(() => [GREEN]);
   h.agents.impl = (_id, wt) => {
     commit(wt, "src/a.ts", "a\n");
-    return tag("Added: a key");
+    return reporting({ changelog: ["Added: a key"] });
   };
-  h.agents.review = () => "<changelog>none</changelog>";
+  h.agents.review = () => reporting({ changelog: ["none"] });
   const o = await h.attempt("7");
   assert.deepEqual(o.changelog, ["Added: a key"]);
   assert.equal(o.changelogNone, undefined);
   assert.equal(readHeads(h.root)["7"]?.changelogNone, undefined);
 });
 
-test("a ticket whose agents said nothing is not recorded as none", async () => {
+test("a ticket whose agents gave a line is not recorded as none", async () => {
   const h = harness(() => [GREEN]);
+  h.agents.impl = (id, wt) => {
+    commit(wt, `src/ticket-${id}.ts`, `${id}\n`);
+    return reporting({ changelog: ["Fixed: a crash."] });
+  };
   const o = await h.attempt("7");
   assert.equal(o.changelogNone, undefined);
+  assert.deepEqual(o.changelog, ["Fixed: a crash."]);
 });
 
 const git = (root: string, args: string[], date?: string) =>

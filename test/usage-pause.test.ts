@@ -16,6 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { feedReport } from "./fake-report.ts";
 import type { PlanUsage } from "../mod/hooks/run-record.ts";
 import { runKit } from "./cli-spawn.ts";
 import { everyPidIsTheKit, kitLikeProcess } from "./kit-process.ts";
@@ -359,7 +360,7 @@ const fixture = (agent: (kind: string, call: number, path: string, log: string) 
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const name = opts.name ?? "";
         const kind = name.split("-")[0]!;
         events.push(`${kind} in sandbox ${sandboxes.indexOf(record)}`);
@@ -372,6 +373,7 @@ const fixture = (agent: (kind: string, call: number, path: string, log: string) 
         appendFileSync(log, "pass finished\n");
         agent(kind, call, path, log);
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
+        feedReport(opts.agent);
         return { iterations: [], stdout: "", commits };
       },
       close: async () => {

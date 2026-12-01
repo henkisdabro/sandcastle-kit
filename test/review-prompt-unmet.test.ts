@@ -1,5 +1,5 @@
 // The review prompt: it shows the ticket's comments as the implement prompt does, and the
-// implementer's <unmet> line as a per-ticket argument that is empty when there is none, so the
+// implementer's `unmet` items as a per-ticket argument that is empty when there is none, so the
 // rendered prompt carries no placeholder text. Review, rereview and remerge all render review.md.
 //
 //   pnpm test:file test/review-prompt-unmet.test.ts

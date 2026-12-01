@@ -38,14 +38,14 @@ export type Rerun = { conflicted: string[]; unblocked: string[]; partial?: strin
 export { UNCHECKED_NOTE };
 
 /**
- * What `unmetOf` (src/burndown.ts) puts in front of an `<unmet who="person">` line: the agent's explicit
+ * What `saidOf` (src/burndown.ts) puts in front of the note of a report's `unmet` items when one has `who: "person"`: the agent's explicit
  * word that the remainder needs a person, which survives into the run record's `unmet` for the report and
  * the status view to read. It reads naturally where the note is printed, and holds the word "person".
  */
 export const PERSON_MARK = "needs a person: ";
 
 /**
- * Whether an `<unmet>` line says the remainder is a person's to do or decide ("is the maintainer's decision",
+ * Whether an `unmet` note says the remainder is a person's to do or decide ("is the maintainer's decision",
  * "needs a deploy", "access I don't have", a file "agents may not edit"): another run would spend an agent on
  * work only a person can do, so the ticket is not re-runnable. The agent's explicit marker (`PERSON_MARK`)
  * counts first; the words are the fallback for a note written without it. Read from the agent's own words, so it
@@ -83,7 +83,7 @@ export const noRerunCause = (facts: Facts): string | undefined => {
 
 /**
  * What happens to the remainder of a partly-done ticket, as the tracker comment and the report say it:
- * the next run picks it up, unless the agent's own `<unmet>` line says it needs a person.
+ * the next run picks it up, unless the agent's own `unmet` note says it needs a person.
  */
 export const remainderNote = (unmet: string, run = "run"): string =>
   needsDecision(unmet)

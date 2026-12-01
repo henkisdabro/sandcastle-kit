@@ -74,23 +74,43 @@ An id that names only a file (`FAIL path`, a node:test file that failed to load)
 which test failed, so with one the red is the base's only when the gate's `failureKey` is the same
 on the branch and the base
 
-What a Claude pass said of its work is read once, in `pass`, by `saidOf(text, facts?)`: the pass's
+What a Claude pass said of its work is read once, in `pass`, by `saidOf(reports)`: the pass's
 `unmet`, `ungated`, changelog read and follow-ups, which `pass` hands back as the result's `said` and every
 reader (the review loop, the narrow reviews, the implementer, `noteChangelog`, `gapOf`'s guard) takes from
-there. With no report (`REPORT_SCHEMA=0`, or none came valid) it reads the whole text for the own-line tags
-as it always did. With the report (on unless `REPORT_SCHEMA=0`, `src/agents.ts`; the switch is an
-environment variable only and goes with the tag fallback) the report stands for the pass's
-last iteration - `unmet` and `ungated` are its alone - and the iterations before it, the text with the
-last iteration's output taken off its end, are still read for their `<changelog>` and `<followup>` tags, so
-a follow-up an earlier iteration named is still filed. The tag readers and the report's items share their
-rules (`oneLine`, `judgeChangelog`, `readFollowUps`, `unmetNote`). A missing report is a value, never a
-throw (a throw would start a second editing review through `reviewWithFallback`). `reportTiming` turns the
+there. The reports are the schema reports of the pass's iterations (`ReportFacts.reports`, oldest first:
+`reportCapture` and `codexReportCapture` in `src/agents.ts` keep each finished iteration's valid report,
+`begin()` clears the list when a usage-limit retry runs the pass again): `unmet` and `ungated` are the
+last report's alone, the changelog lines and the follow-ups are the union across every report, so a
+follow-up an earlier iteration named is still filed, and an empty `changelog` in the last report is the
+answer `none`. An iteration with no report adds nothing. There is no tag fallback: a pass's outcome comes
+from its report (`container/report.schema.json`) alone, and `REPORT_SCHEMA` has gone (`reportSchemaGone`
+gives the line `run` prints once at its start when it is still set). A missing report is a value, never a
+throw (a throw would start a second editing review through `reviewWithFallback`): `pass` returns it as
+`report: { came, missing }` beside `said`, and the holds below read that - never `ctx.reportTimings`,
+which is per ticket and overwritten by the cross-review. `reportTiming` turns the
 capture's facts into the `report` field of the step's `timings.jsonl` line (`came`, `missing`, `tries`,
 `turns`, and `gapMs`, `silenceMs` and `cutOff` once the completion signal was seen; a Codex pass has no
-`tries` or `turns`, so its entry leaves them out); `pass` leaves it in
+`tries` or `turns`, so its entry leaves them out; `came` is `report` or `missing`, an older line may say
+`tags`); `pass` leaves it in
 `PipelineContext.reportTimings` and `timed` takes it, the last pass of a step winning
 (`test/report-said.test.ts`, `test/report-schema.test.ts`). The `<report>`/`<blocked>` hand-back, the
-resolver's `<stray>` lines and the repair pass's `<verdict>` stay tags.
+resolver's `<stray>` lines and the repair pass's `<verdict>` stay tags (#911 moves the hand-back into the schema).
+
+A pass that returned without a valid report holds its ticket (`noReportHold`, `holdNoReport` in
+`createPipeline`): an implement pass with commits and a Claude review, because its unmet criteria are
+unknown and the ticket must not land (fail-closed, as ADR 0006 has the guards). The branch is kept, the
+ticket is held with a note that says to read the branch and `sandcastle requeue` it, and the closing
+summary gives it that step (`NO_REPORT_NOTE_START`, `src/resolution.ts`; `Facts.heldNoReport`), not a hand
+merge. The implement hold comes after the `<blocked>` hand-back and the `nochange` return, so a
+tracker-writing agent's hand-back gets no second message and a refused commit keeps its kept worktree;
+the full review's comes right after the Claude review, before the cross-review (a held branch spends no
+Codex pass); the narrow reviews' (after a conflict resolution, after a base merge) and the review after a
+repair's come before `reviewed` is recorded, so a ticket whose labels are moved by hand does not land on
+the next run with no review. A pass that threw keeps its own path (implement fails the ticket, a review
+runs again with the implementer's model and the fallback's report counts, a review after a repair is
+`unreviewed`). A Codex cross-review with no report is skipped with a line (`crossReview`), a repair or a
+resolve with no report goes on (its follow-ups are lost, and the timings line records the report's
+`missing`): none of them holds.
 
 The pipeline takes everything outside itself through one `PipelineContext`, as a landing takes its
 `LandContext`: its sandbox (`open`, whose `run` is every agent pass and `exec` every git command in
@@ -328,7 +348,7 @@ Sandcastle keeps for uncommitted files is locked again against a prune - and the
 gives the ticket's slot back (`leaseSlot`); `park.resume` leases a slot again (a landing that waits
 for one goes first, `slotTurn`) and opens a fresh sandbox on the same branch
 (`timed(..., "setup", ...)`, which reuses a kept worktree), so the pass begins from the ticket's own
-state in the pipeline: the phases done, the changelog and unmet lines, the reviewers' reports are
+state in the pipeline: the phases done, the changelog lines and unmet items, the reviewers' reports are
 all still there, and nothing is run twice.
 The attempt begins in the slot its worker leased (slot first, `at.slot`) and asks for a juncture,
 `"start"`, before the pipeline opens a sandbox, giving the slot back while paused; with no slot (the
@@ -468,9 +488,9 @@ The worktrees an earlier turn of a drain run kept (`Facts.carried[].facts.keptWo
 `test/report-drain-carry-kept.test.ts`) are named like the last turn's own, in Local state and in
 the look-then-clean step for a merged ticket, marked with their turn, and left out of that count.
 
-An agent names a problem outside its ticket in a `<followup>title - evidence</followup>` line, never
+An agent names a problem outside its ticket in a `followups` item of its report (`title - evidence`), never
 with a tracker write of its own: the pipeline's `pass`, which every agent pass goes through, reads
-them (own-line tags, as `<changelog>` is read) into the context's `followUps`, with the ticket and
+them (`saidOf`, as the changelog is read) into the context's `followUps`, with the ticket and
 the phase.
 The context's `followUps` is the run's follow-up book (`createFollowUpBook`): each line goes into
 the run record's `followUps` as its pass ends, an unfiled entry (no `id`), so a run that stops
@@ -551,8 +571,8 @@ The run record's `followUps` keeps what each became, and the report lists them u
 filed ones, a dry run's and the issues opened during the run under a `### To triage` sub-heading
 after the run's own items - leaving the kit's own filings out of the issues "opened during this
 run".
-A review that names a gap in prose and files neither a `<followup>` nor an `<unmet>` line is caught
-by `gapOf` (the same pass of `createPipeline` reads it beside `ungatedOf`, for the full review, the
+A review that names a gap in prose and files neither a `followups` nor an `unmet` item is caught
+by `gapOf` (the same pass of `createPipeline` reads it beside the report's `ungated`, for the full review, the
 cross-review and the review after a repair): the sentences with a gap word (`left alone`, `remains`,
 `gap`, `not fixed`, ...) that are not negated (`nothing remains`, `remains unchanged`), outside
 fences, tags, inline code and text in double quotes (a Markdown heading or a short bold label - at
@@ -692,13 +712,13 @@ The ticket ledger: one place that turns each ending (`src/schedule.ts`) into eve
 - **`accountLanding(entries)`**: what the closing notification and the verify read - the merged list
   and the counts - from the entries.
 - **`partly-done`** is a landing ending: a branch an agent said leaves an acceptance criterion
-  undone (its `<unmet>` line, read by `unmetOf` as `ungatedOf` reads `<ungated>`; the reviewers'
+  undone (its report's `unmet` items, read by `saidOf`; the reviewers'
   word replaces the implementer's once a full review ran: the full review prompt shows the
   implementer's line as `{{IMPL_UNMET}}` - empty when there is none, and for a narrow review - and
   asks the reviewer to finish the criterion or restate it, so a line it does neither with is dropped
   from the ticket's leftovers; that prompt also shows the ticket's comments, as the implement prompt
   does, and the implementer's whole final message as `{{IMPL_SAID}}` (`implementerSaidOf`,
-  `implSaidView`: the kit's tags and fenced blocks taken out, cut at a word to `IMPL_SAID_MAX`,
+  `implSaidView`: the completion signal and fenced blocks taken out, cut at a word to `IMPL_SAID_MAX`,
   about 4,000 characters), so a check the implementer says it did not make reaches the reviewer
   wherever the message puts it, not only in its last paragraph; the message is kept in the head
   record's `implSaid`, as `unmet` is) merges, but
@@ -708,8 +728,8 @@ The ticket ledger: one place that turns each ending (`src/schedule.ts`) into eve
   does not close it on the next run, which picks up the remainder while the ticket stays queued
   (`Facts.partial`, read from the tracker by `gather`; `partialRerunnable` makes it re-runnable for
   the autonomy loop, and `drainStop` stops a drain that leaves the same ticket partly done twice).
-  An `<unmet>` line that `needsDecision` reads as needing a person (the agent's explicit
-  `<unmet who="person">` marker, which `unmetOf` keeps as a `needs a person: ` prefix on the note,
+  An `unmet` note that `needsDecision` reads as needing a person (the agent's explicit
+  `who: "person"` on an item, which `saidOf` keeps as a `needs a person: ` prefix on the note,
   else its words: a decision, a deploy, access it lacks, a file agents may not edit) is not
   re-runnable: the ledger comment and the report suggest the hold label instead.
 - Also the words themselves: `closeComment`, `partlyDoneComment`, `notLandedComment`,
@@ -3485,17 +3505,20 @@ global option costs an agent one retry, and the fix is to add the option to the 
 override.
 Needs bash, `jq` and git in the image; it keeps to bash 3.2 because the tests run it on the host.
 
-`report.schema.json` is the shape of the report a Claude pass returns unless `REPORT_SCHEMA=0`
+`report.schema.json` is the shape of the report every Claude pass returns
 (`--json-schema`, `claude()` in `src/agents.ts`, which reads the file on the host and puts it, compact, on
 the command; the mount keeps a copy where a pass can read it, and no image rebuild follows an edit). Codex
 strict mode is the dialect: every object has `additionalProperties: false` and `required` naming every
 property, with the keywords `type`, `properties`, `required`, `additionalProperties`, `items`, `enum` and
-`description` only (`test/report-schema.test.ts` checks it). It covers the tags the kit reads from prose today -
-the signal, `unmet`, `changelog`, `followups`, `ungated` - and nothing else. Claude Code returns the
-validated object as `structured_output` on the stream's `result` line, which the library's parser drops, so
+`description` only (`test/report-schema.test.ts` checks it). It covers what a pass's outcome comes from -
+the signal, `unmet`, `changelog`, `followups`, `ungated` - and nothing else.
+Its field descriptions carry the rules the prompts' asks do: `unmet` left empty only when every
+criterion is met, `who: "person"` for what only a person can finish, an empty `changelog` is none, an
+`Upgrading:` line is its own item, never a follow-up for code the branch adds.
+Claude Code returns the validated object as `structured_output` on the stream's `result` line, which the library's parser drops, so
 `reportCapture` keeps it with the timing of the signal and the result line.
 
-The Codex cross-review takes the same switch and the same file (#822). `codexAgent` appends
+The Codex cross-review takes the same file (#822). `codexAgent` appends
 `--output-schema /etc/claude-code/report.schema.json` to the library's `codex exec` command, before the
 kit's rate-limit readout suffix (`withOutputSchema` refuses a command of another shape), and wraps
 `parseStreamLine` in `codexReportCapture`, which has `reportCapture`'s four calls and facts. The report is
@@ -3512,9 +3535,10 @@ silence, and no valid report at or after it) records `cutOff` with its figures r
 A valid report followed by a final prose message is missing (`not JSON`), but was not cut off:
 its timing figures end at the last message, since the report did arrive after the signal.
 `reportTiming` and `crossReview`'s line prefer the capture's `failed: ...` reason to the thrown error's text, so
-a refused schema reads `failed: invalid_json_schema` on the timings line, and with the report on (unless
-`REPORT_SCHEMA=0`) `crossReview` says the report schema was on and that a refused schema ends every cross-review
-until `REPORT_SCHEMA=0` is set. In the review loop
+a refused schema reads `failed: invalid_json_schema` on the timings line and in `<label>: <model> cross-review
+failed (invalid_json_schema); continuing without it.`. A cross-review whose pass returned with no report is
+skipped too, with `<label>: <model> cross-review gave no report (<missing>); continuing without it.`: a second
+opinion never holds a ticket. In the review loop
 `reviewGap` skips `gapOf` for a cross-review whose text parses as JSON: it is not prose. The limit: the
 cross-reviewer's `<report>` hand-back is not in its JSON, so for a tracker where agents do not write it, it is
 not posted (the hand-back forms get their own design). `test/report-schema-codex.test.ts` holds all of it.

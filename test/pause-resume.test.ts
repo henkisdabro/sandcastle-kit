@@ -15,6 +15,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { feedReport } from "./fake-report.ts";
 import { isTicketState, GROUPS, TICKET_STATES } from "../mod/hooks/run-record.ts";
 import { liveness } from "../mod/hooks/run-live.ts";
 import { runKit } from "./cli-spawn.ts";
@@ -292,7 +293,7 @@ test("a ticket paused after its implement pass closes its sandbox, and its revie
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const kind = (opts.name ?? "").split("-")[0];
         events.push(`${kind} in sandbox ${sandboxes.indexOf(record)}`);
         const before = git(path, "rev-parse", "HEAD");
@@ -303,6 +304,7 @@ test("a ticket paused after its implement pass closes its sandbox, and its revie
         }
         if (kind === "review") reviewedAt = git(path, "rev-parse", "HEAD");
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
+        feedReport(opts.agent);
         return { iterations: [], stdout: "", commits };
       },
       close: async () => {

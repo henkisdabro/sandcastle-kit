@@ -13,13 +13,13 @@ const p = readFileSync(join(import.meta.dirname, "..", "prompts", "review.md"), 
 
 test("the review prompt says a problem named only in prose is lost", () => {
   assert.match(p, /A problem named only in prose is lost\./);
-  // The tagged lines (`<unmet>`, `<ungated>`, `<changelog>`) do reach the summary: the prompt must
-  // not tell the reviewer its whole final message is lost, or the `<unmet>` ending below reads as lost too.
-  assert.match(p, /carries the tagged lines of your final message, not its prose/);
+  // The report's fields (`unmet`, `ungated`, `changelog`) do reach the summary: the prompt must
+  // not tell the reviewer its whole final message is lost, or the `unmet` ending below reads as lost too.
+  assert.match(p, /carries the fields of your report, not the prose of your final message/);
 });
 
-test("each problem is fixed, filed as a ticket, or left as an <unmet> line", () => {
+test("each problem is fixed, filed as a ticket, or left as an unmet item", () => {
   assert.match(p, /fixed \(if it is in scope/);
   assert.match(p, /filed as a new ticket/);
-  assert.match(p, /left as an `<unmet>` line/);
+  assert.match(p, /left as an `unmet` item/);
 });

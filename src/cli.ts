@@ -150,14 +150,14 @@
 //                    the app mod, and the plugin only where it is already set up here.
 //                    --remove takes out the half named, or both. Works from anywhere
 //
-// Models, effort, TICKETS (ISSUES is the older name), CONCURRENCY, DRY_RUN, CROSS_REVIEW, REPORT_SCHEMA, SKIP_PREFLIGHT, SKIP_BASE_GATES, USAGE_CHECK, USAGE_PAUSE, LOAD_PAUSE, SANDCASTLE_API_KEY:
+// Models, effort, TICKETS (ISSUES is the older name), CONCURRENCY, DRY_RUN, CROSS_REVIEW, SKIP_PREFLIGHT, SKIP_BASE_GATES, USAGE_CHECK, USAGE_PAUSE, LOAD_PAUSE, SANDCASTLE_API_KEY:
 // environment variables, see docs/configuration.md.
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MODELS_LINE, implementNote, ticketOverride } from "./agents.ts";
+import { MODELS_LINE, implementNote, reportSchemaGone, ticketOverride } from "./agents.ts";
 import { confirmApiKey } from "./api-key.ts";
 import { startClock } from "./start-clock.ts";
 import { resolveClickHint } from "./click-hint.ts";
@@ -393,6 +393,9 @@ try {
       clock.step();
       // Told, never refused: a run works on a pulled kit, but a note may ask this project to act first.
       for (const line of upgradeLines(root, KIT, false)) console.log(line);
+      // Said once here, not in `burndown()`, which runs once per autonomy turn: a run that still sets the removed `REPORT_SCHEMA` goes on.
+      const schemaGone = reportSchemaGone(process.env);
+      if (schemaGone) console.log(schemaGone);
       // Once for the whole run, every turn included, and before any image, sandbox or model call.
       // An aside: the operator's time at the question is not the start's.
       await clock.aside("API-key question", () => confirmApiKey(projectApiKeySpend(project), "This run", { ask: (q) => askingInPane("asks whether to bill API credits", () => confirm(q)) }));

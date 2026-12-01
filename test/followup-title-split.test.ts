@@ -1,4 +1,4 @@
-// A `<followup>title - evidence</followup>` line splits at its first " - " that lies outside double
+// A report's `followups` item `title - evidence` splits at its first " - " that lies outside double
 // quotes ("...", “...”) and backticks, so a title that quotes UI text or a command holding " - " keeps
 // it. With none outside them (an unclosed quote, say) the first " - " splits, as before; the first and
 // not the last, because the evidence is often a command and its output, which may hold " - " itself.
@@ -10,13 +10,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { emptyReport } from "./fake-report.ts";
 
 // burndown.ts pulls in modules that derive their directories from these at import: nothing here may touch the user's.
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { followUpsOf } = await import("../src/burndown.ts");
+const { saidOf } = await import("../src/burndown.ts");
 
-const split = (line: string) => followUpsOf(`Done.\n<followup>${line}</followup>\n`);
+const split = (line: string) => saidOf([emptyReport({ followups: [line] })]).followups;
 
 test("a title with a dash inside double quotes keeps it", () => {
   assert.deepEqual(split('Remove the unreachable "A - B" banner text - src/x.ts:4 renders it'), [
