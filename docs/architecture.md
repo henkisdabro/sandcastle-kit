@@ -2612,7 +2612,7 @@ first time a sampled sandbox answers `memory.stat` but not `memory.pressure`, an
 the autonomy loop's (`TurnOptions.psi`, made once in `src/cli.ts`), so a run of several turns prints one
 `Memory pressure: the sandboxes' kernel has no PSI ...` line in all.
 
-**The memory limit** (`memoryLimit` and `sandboxMemory` in `src/size.ts`, `limitMemory`, `oomKills`
+**The memory limit** (`memoryLimit` and `sandboxMemory` in `src/size.ts`, `dockerOptions`, `oomKills`
 and `oomNote` in `src/sandbox.ts`): a project's `memory` (bytes after `loadProject`, which turns
 `"6g"` into them through `memoryBytes`; `false` none) is the limit, cut to the VM's `MemTotal`;
 unset, `memoryLimit` gives `MEMORY_HEADROOM` (1.5) x the higher of the project's own `anonMib` and
@@ -2625,12 +2625,15 @@ none, as the kernel reclaims it before it kills).
 `memoryLine` and puts the bytes on both the ticket's and the gate-only `project`; `sandcastle gates`
 and `land` do the same in `gateOnly` (`src/cli.ts`), which reads `docker info` once for both limits
 (`sandboxMemory` reads it only to cap a limit, so not at all with `memory: false`).
-Each open (`createSandbox` in the pipeline's `open`, `gateBase`, `landInSandbox`) is followed by
-`limitMemory`: `docker update --memory <b> --memory-swap <b>` on the container `containerOf` names
-(`sandboxId`, else the kernel's hostname file, as `withContainerCpus` does), after the ready hooks,
-since Sandcastle's Docker provider takes no memory option; a kernel that refuses `--memory-swap` (no
-swap accounting) gets `--memory` alone and one line saying so, and a failed update says one line and
-the sandbox runs unlimited.
+Every open (`createSandbox` in the pipeline's `open`, `gateBase`, `landInSandbox`) sets it through
+`docker({ memory })` in `dockerOptions`, beside `cpus`: Sandcastle turns it into `docker run --memory <b>
+--memory-swap <b>`, so the limit holds from the container's start and every ready hook, the project's
+`setup` included, runs under it.
+No swap fallback: a kernel with no swap accounting makes `docker run` warn and limit memory alone, and a
+`docker run` that refuses the limit fails the open like any other refused open.
+No `pidsLimit`: nothing measures a figure for it, and a gate can start many processes.
+The CPU limit still moves with `docker update --cpus` (`withContainerCpus`), since it changes while the
+sandbox is open.
 An OOM kill is a SIGKILL like any other (exit 137), so `memory.events` is read through the sandbox's
 `exec` (`oomKills`): `oom_kill` counts the container's processes killed by any OOM killer, the VM's
 included, and `oom` rises only when the container reached its own `memory.max`. `oomNote` words a rise
@@ -2644,7 +2647,8 @@ Around an agent pass they are read before it and after it: a pass that throws ge
 error's first line (`withOom`), which is the line `agentFailure` keeps for the ticket's note, and a
 pass that returned with a kill under it (a test the agent started, the largest process) gets one
 console line.
-A `setup` step runs before the limit applies, so one that balloons is neither held nor named.
+A `setup` step runs under the limit: one killed there fails the open with the step's exit 137
+(`assertSetup`), not named as out of memory.
 `test/sandbox-memory.test.ts` and `test/pipeline-oom.test.ts` hold it.
 
 **CPU pressure** is read in the same `sampling` loop (the first read as a pass starts, then every
