@@ -1,23 +1,26 @@
 // Each sandbox container gets a memory limit: on a Docker Desktop or OrbStack VM every sandbox shares one ceiling, and one
 // suite that balloons pushed the others into the VM's OOM killer. The limit is the project's `memory`, else 1.5 x its
-// measured anonymous memory once it has 10 samples, else none; it is set after the open with `docker update`, and a gate
-// or agent pass the kernel killed at it says so rather than a bare exit 137. A fake `docker` on PATH logs each call; the
+// measured anonymous memory once it has 10 samples, else none; it is set at the open through `docker({ memory })`, so
+// `setup` runs under it, and a gate or agent pass the kernel killed at it says so rather than a bare exit 137. The
 // sandbox is a fake `exec` whose kernel files answer from variables the test sets. No Docker, model or network.
 //
 //   pnpm test:file test/sandbox-memory.test.ts
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { after, test } from "node:test";
 
 // Before the kit's modules load: they read these once, for their directories.
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
+// `dockerOptions` reads the credentials: a fake token, so no real one is needed.
+mkdirSync(join(process.env.XDG_CONFIG_HOME, "sandcastle-kit"), { recursive: true });
+writeFileSync(join(process.env.XDG_CONFIG_HOME, "sandcastle-kit", ".env"), "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake\n");
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 const { loadProject, memoryBytes } = await import("../src/config.ts");
 const { OperatorError } = await import("../src/errors.ts");
-const { limitMemory, oomKills, oomNote, withOom } = await import("../src/sandbox.ts");
+const { dockerOptions, oomKills, oomNote, withOom } = await import("../src/sandbox.ts");
 const { agentFailure } = await import("../src/agents.ts");
 const { MIN_SAMPLES, memoryLimit, memoryLine, sandboxMemory } = await import("../src/size.ts");
 const { exitWords, runGates } = await import("../src/gates.ts");
@@ -29,19 +32,6 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const MIB = 2 ** 20;
 const GIB = 2 ** 30;
 const NOW = Date.parse("2026-05-10T00:00:00Z");
-
-const calls = join(tmp, "calls");
-// FAKE_SWAP_FAIL: a kernel with no swap accounting, which refuses `--memory-swap` alone.
-writeFileSync(join(tmp, "docker"), `#!/bin/sh\necho "docker $*" >> '${calls}'\n[ -n "$FAKE_DOCKER_FAIL" ] && echo "no such container" >&2 && exit 1\ncase "$*" in *--memory-swap*) [ -n "$FAKE_SWAP_FAIL" ] && echo "Your kernel does not support swap limit capabilities" >&2 && exit 1;; esac\nexit 0\n`);
-chmodSync(join(tmp, "docker"), 0o755);
-process.env.PATH = [tmp, process.env.PATH ?? ""].join(delimiter);
-const seen = () => {
-  try {
-    return readFileSync(calls, "utf8").trim().split("\n").filter(Boolean);
-  } catch {
-    return [];
-  }
-};
 
 let n = 0;
 const load = (extra: string) => {
@@ -128,41 +118,30 @@ test("sandboxMemory reads the project's own peaks by its root's hash, and the VM
 
 // ---- applying it ----
 
-test("limitMemory sets memory and swap to the limit by the container's name, and nothing with no limit", async () => {
-  writeFileSync(calls, "");
-  const box = { sandboxId: "sandcastle-0123abcd", exec: async () => ({ exitCode: 0, stdout: "" }) };
-  assert.equal(await limitMemory(box, 2 * GIB), box);
-  await limitMemory(box, false);
-  await limitMemory(box, undefined);
-  assert.deepEqual(seen(), [`docker update --memory ${2 * GIB} --memory-swap ${2 * GIB} sandcastle-0123abcd`]);
+test("the sandbox opens with the project's memory in bytes, for a ticket's and a gate's alike, and no pids limit", async () => {
+  const project = await load(`, memory: ${4 * GIB}`);
+  for (const kind of ["ticket", "gate"] as const) {
+    const options = dockerOptions(project, "img", kind);
+    assert.equal(options.memory, "4294967296", kind);
+    assert.ok(!("pidsLimit" in options), kind);
+  }
 });
 
-test("a failed update says one line and the sandbox opens with none", async () => {
-  writeFileSync(calls, "");
-  process.env.FAKE_DOCKER_FAIL = "1";
-  const lines: string[] = [];
-  try {
-    const box = { sandboxId: "sandcastle-0123abcd", exec: async () => ({ exitCode: 0, stdout: "" }) };
-    assert.equal(await limitMemory(box, 2 * GIB, (l) => lines.push(l)), box);
-  } finally {
-    delete process.env.FAKE_DOCKER_FAIL;
+test("a project with memory false or unset opens with no memory option", async () => {
+  for (const memory of [false, undefined]) {
+    const project = await load(memory === undefined ? "" : `, memory: false`);
+    for (const kind of ["ticket", "gate"] as const) {
+      const options = dockerOptions(project, "img", kind);
+      assert.ok(!("memory" in options), `${memory} ${kind}`);
+      assert.ok(!("pidsLimit" in options), `${memory} ${kind}`);
+    }
   }
-  assert.equal(lines.length, 1);
-  assert.match(lines[0], /could not set the sandbox's memory limit to 2 GiB: .*; it runs with none/);
 });
 
-test("a kernel that refuses the swap limit still gets the memory limit, and says so", async () => {
-  writeFileSync(calls, "");
-  process.env.FAKE_SWAP_FAIL = "1";
-  const lines: string[] = [];
-  try {
-    await limitMemory({ sandboxId: "sandcastle-0123abcd", exec: async () => ({ exitCode: 0, stdout: "" }) }, 2 * GIB, (l) => lines.push(l));
-  } finally {
-    delete process.env.FAKE_SWAP_FAIL;
-  }
-  assert.deepEqual(seen(), [`docker update --memory ${2 * GIB} --memory-swap ${2 * GIB} sandcastle-0123abcd`, `docker update --memory ${2 * GIB} sandcastle-0123abcd`]);
-  assert.equal(lines.length, 1);
-  assert.match(lines[0], /the sandbox's swap could not be limited \(.*swap limit.*\): its memory is limited to 2 GiB, its swap is not/);
+test("no open is followed by a docker update of the memory: the limit is the open's", () => {
+  const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+  for (const file of ["burndown.ts", "gates.ts", "land.ts"]) assert.ok(!src(file).includes("limitMemory"), file);
+  assert.ok(!src("sandbox.ts").includes('"update", "--memory"'));
 });
 
 // ---- an OOM kill, named ----
