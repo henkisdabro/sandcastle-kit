@@ -42,7 +42,7 @@ import { coreStatusLine } from "./herdr-core.ts";
 import { registerRun } from "./live-runs.ts";
 import { agentBaseline, onNoPsi, cpuFields, cpuOf, peakOf, pressureFields, pressureOf, readMachineCpu, recordPeak, sampling } from "./peaks.ts";
 import { isTicketState, type PlanUsage, type RunRecord, type TicketRecord, type TicketState } from "../mod/hooks/run-record.ts";
-import { createSharedMeter, estimateBeside, estimateSlots, joinPool, leaseSlot, limit, limitWithSource, myShare, otherRuns, recordOfRun, setDemand, setLandingNear, sharedBelowAsk, type SlotClaim, type SlotLease, splitAtStart, startLines, uncountSlot, usage, type WaitReason } from "./pool.ts";
+import { createSharedMeter, estimateBeside, estimateSlots, joinPool, leaseSlot, limit, limitWithSource, myShare, otherRuns, recordOfRun, setDemand, setLandingNear, sharedBelowAsk, type SlotClaim, type SlotLease, splitAtStart, startLines, uncountRoom, uncountSlot, usage, type WaitReason } from "./pool.ts";
 import {
   addTokens, agentLogging, archiveFinishedLogs, assertCleanBase, baseIsTheRunsLine, forgetHead, gatesLog, holdAwake, keepAwake, landOnlyHead, limitResets, logAgentExit, logExpansionFailure, logSaysLimit, markLog, markPass, narrowReviewBase, NO_TOKENS, openStatusPane, preflight, readHeads, recordHead, releaseAwake, reviewedOnlyHead, sayStart,
   createLoadMeter, createTailFilter, namedTicketsFromEnv, recordPreflightFailure, recordRun, renderPrompts, runTokens, type Tokens, carriedKind, isRemainder, tokenLine, priceRun, typicalTimes, typicalGateMs, firstSlotWait, usedArgs, logOwner, implChangelogView, liveTokenWriter, peakContexts, createTokenCount, tokensNoteWords,
@@ -1837,7 +1837,7 @@ const worktreeIsClean = (project: Project, path: string) => {
  * serves it as a worker's ask, ahead of tickets that have not started - and only then lets the uncounted lock go. `gateWait`
  * says no when the run already has its gates limit of such waiters: the ticket keeps its slot and its worker.
  */
-export const createGateSeat = (ports: { gateWait(): boolean; retake(): Promise<{ slot?: SlotLease } | undefined>; uncount(lease: SlotLease): SlotLease }) => {
+export const createGateSeat = (ports: { gateWait(): boolean; retake(): Promise<{ slot?: SlotLease } | undefined>; uncount(lease: SlotLease): SlotLease | undefined; room?(): boolean }) => {
   let waiting: SlotLease | undefined;
   let off = false;
   let asking = false;
@@ -1852,9 +1852,14 @@ export const createGateSeat = (ports: { gateWait(): boolean; retake(): Promise<{
     },
     /** Whether `lease` was moved to the uncounted lock; the lease is spent then. False: the ticket keeps it. */
     move(lease: SlotLease): boolean {
+      // The machine's places outside the count are all taken (`uncountSlot`): ask before the scheduler frees the worker.
+      if (ports.room && !ports.room()) return false;
       if (!ports.gateWait()) return false;
       try {
-        waiting = ports.uncount(lease);
+        const moved = ports.uncount(lease);
+        // Lost the race for the last place: the worker is free already, as when the move fails below.
+        if (!moved) return false;
+        waiting = moved;
       } catch (error) {
         // The scheduler has the worker free already: the ticket goes on with the counted slot it holds, one more than its share.
         console.log(`  could not move a sandbox slot off the count (${String(error).slice(0, 120)}); the ticket keeps it`);
@@ -4323,7 +4328,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
     let lease: SlotLease | undefined = slot;
     // While it only waits for a gates slot the ticket's sandbox sits on an uncounted lock and its worker is free (`createGateSeat`);
     // a slot it takes again then goes through the scheduler's `retake`, as a worker's does.
-    const seat = createGateSeat({ gateWait, retake, uncount: (l) => uncountSlot(l, `${project.name} ${ref(issue.id)} gates`) });
+    const seat = createGateSeat({ gateWait, retake, uncount: (l) => uncountSlot(l, `${project.name} ${ref(issue.id)} gates`), room: () => uncountRoom() });
     seats.set(issue.id, seat);
     const take = async () => {
       if (seat.off) {

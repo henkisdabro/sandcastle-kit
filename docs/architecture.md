@@ -2400,19 +2400,25 @@ the share arithmetic is left as it is, since hiding the slot there would hide it
 runs too.
 
 An **uncounted lock** (`uncountSlot`) is where a ticket's sandbox lease goes while its container only waits
-for a gates slot: `<pool>-waiting-<run>-<n>.lock`, a slot's content, written before the numbered
+for a gates slot: `<pool>-waiting-<place>.lock`, a slot's content, written before the numbered
 slot is freed (the sandbox is never unseen) and released with the lease it returns and at exit.
-Like an extra slot it sits outside the numbered locks `tryAcquire` takes, and one left by a killed
-holder counts for nothing (`holderRunning`) and is removed by the next extra slot or uncounted lock
-taken.
+The places are machine-wide, `maxGates` of them numbered from 0, and each is taken with an exclusive
+create through `takeLock` (as a numbered slot is), so two runs racing for the last one cannot both
+get it; a place whose holder is dead is taken over, and one left by a killed holder counts for
+nothing (`holderRunning`). `uncountSlot` first counts the live waiting locks of every run, whatever
+a lock is named, and with `maxGates` of them (`uncountRoom`) returns nothing and leaves the lease
+alone: the ticket keeps its counted slot while it waits. `createGateSeat` asks `uncountRoom` before
+it tells the scheduler (`gateWait`), so a worker is not freed for a ticket that stays on its slot.
+Like an extra slot it sits outside the numbered locks `tryAcquire` takes.
 Unlike one, it is not counted against `maxSandboxes`: `liveSlots` leaves it out, so it is not in
 `members()`' `held` (the shares) nor in `lastFreeSlot`'s count, and a waiting ticket's agent pass can
 take its numbered slot.
 `usage()` (`liveSlots(pool, seen, true)`) and the status view's slot count read it - the view's
 `readPool` counts it apart by its `-waiting-` (`pool.sandboxes.outside`, drawn `+N for gates`) - so
-other runs and the views see every live sandbox, and `usage()` can read `sandboxes 3/2` with two waiters: up to `maxGates` per run
-waiting, and as many again whose gates slot was granted (they stay on the lock through their gates).
-`test/gate-wait-frees-sandbox.test.ts`.
+other runs and the views see every live sandbox, and `usage()` can read `sandboxes 3/2` with two waiters:
+never more than `maxGates` on the machine, however many runs are live, which `sandcastle size` prices
+(`maxSandboxes + maxGates` containers). A ticket stays on its place through its gates.
+`test/gate-wait-frees-sandbox.test.ts`, `test/pool-gate-wait-cap.test.ts`.
 
 **A wait that holds a slot.**
 Code that waits while holding a pool slot must not wait on anything that needs another slot - a
@@ -2424,8 +2430,8 @@ Release the slot before such a wait, or wait before taking it.
 Waiting for a gates slot while holding a sandbox slot is the one sanctioned case, as no gates slot
 holder waits for a sandbox slot.
 A ticket gate's wait moves the lease to an uncounted lock instead, while the run has fewer than
-`maxGates` such waiters (`createGateSeat` in `src/burndown.ts`, the scheduler's `gateWait`); one kept at
-that cap is still a wait that holds a slot.
+`maxGates` such waiters and the machine has a free place (`createGateSeat` in `src/burndown.ts`, the
+scheduler's `gateWait`, `uncountRoom`); one kept at either cap is still a wait that holds a slot.
 
 The base image's build is one more lock of the same kind, `withLock` on
 `<cache>/locks/base-image.lock`: `ensureImage` holds it across every image a project's sandbox
@@ -2535,11 +2541,12 @@ whose `peakMib` is under it is not measured at all). `recommend(memory, cpus, pe
 them, each plus 10% (`MARGIN`): a gate runs inside a sandbox, so `g` sandboxes are priced at the
 gate figure (`anonMib` when any run recorded it, else `peakMib`) and the rest at the agent baseline
 (`agentAnonMib` when the gate figure is anon and a run recorded it, else `agentMib`, else the gate
-figure).
+figure); `g` more containers, the ones waiting for a gates slot outside the count (`uncountSlot`,
+at most `maxGates` on the machine), are priced at the gate figure too.
 With `usable` the VM's memory less `HEADROOM_GIB`,
-`g = max(1, min(floor(cpus / CPUS_PER_GATE), floor(usable / gate)))`, sandboxes are
-`g + floor((usable - g x gate) / baseline)` clamped to 1 .. min(`MAX_SANDBOXES`, cpus), and gates
-`min(g, sandboxes)`; a VM whose `usable` is under one gate figure fits no gate sandbox, so its
+`g = max(1, min(floor(cpus / CPUS_PER_GATE), floor(usable / (2 x gate))))`, sandboxes are
+`g + floor((usable - 2g x gate) / baseline)` clamped to 1 .. min(`MAX_SANDBOXES`, cpus), and gates
+`min(g, sandboxes)`; a VM whose `usable` is under two gate figures fits no gate sandbox, so its
 `byMemory` is 0 (never negative) and the output says it cannot fit one gate sandbox, while the pool
 keeps its least of 1 and 1; with nothing measured both figures are `PER_SANDBOX_GIB`, which the
 output says.
@@ -2564,7 +2571,7 @@ sets `agentMib`.
 Base, verify and landing sandboxes never set the agent fields, so a line without `agentMib` (every
 older line too) counts as a gate peak only. `poolWarnings` (doctor's `warn`, and `warning:` on a
 run's start line, both through `poolWarningsNow`) prices the effective limits the same way
-(`min(maxGates, maxSandboxes)` gates, the rest at the baseline) and warns when they need more than
+(`min(maxGates, maxSandboxes)` gates, `maxGates` more containers at the gate figure for the ones waiting for a gates slot outside the count, the rest at the baseline) and warns when they need more than
 `usable`, only when the gate figure came from `anonMib` and the agent baseline is not `agentMib` (a
 baseline with no `agentAnonMib` stays priced from `memory.peak`, which `size` says includes page
 cache and may sit above the gate figure, as agents run the project's tests themselves):
