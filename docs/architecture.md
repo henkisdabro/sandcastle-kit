@@ -1693,8 +1693,8 @@ any already set: the host's pairs never reach a container, and a commit or merge
 otherwise start `git maintenance run --auto` and a detached `git gc --auto` repack and prune in the
 `.git` every sandbox shares, in a container that may be stopped before it ends; in the environment
 and not the image, so no rebuild, `test/sandbox-git-maintenance-off.test.ts`), command-running
-config pinned, `.git` fingerprint (config, the main worktree's `config.worktree`, HEAD, info, hooks,
-replace refs, `shallow`, `objects/info/alternates`;
+config pinned, `.git` fingerprint (`commondir`, checked first, config, the main worktree's
+`config.worktree`, HEAD, info, hooks, replace refs, `shallow`, `objects/info/alternates`;
 `info/refs` and `info/exclude` are left out: the first is a dumb-transport index `git repack`
 rewrites, the second holds ignore patterns only, runs nothing and is written by the operator's own
 tools mid-run (Claude Code's runtime block), while `info/attributes`, `grafts`, `sparse-checkout`
@@ -1921,6 +1921,7 @@ From 0.14.2 it also mounts read-only the common directory's own `commondir` (cre
 host, holding `.`, at each open) and each record's `commondir` and `gitdir` that exist when the
 sandbox opens; a record git adds after that open stays writable from that sandbox, so the kit's
 record checks still cover it.
+The kit's own check covers the main checkout's `commondir` too (`assertCommondir`).
 None of it replaces the kit's guard: a host-side rewrite of `.git/config` by rename may detach the
 read-only mount in a live container, the rest of `.git` (refs, objects, `modules/`, the rest of
 each worktree record, and any record added after the open) stays writable, and the kit's own host
@@ -2065,6 +2066,15 @@ Every entry is read by `entryHash`: a regular file by its content, a link by its
 as one (its files listed apart), and anything else - a FIFO a sandbox planted - by its kind, never
 opened, since a blocking read would hang the whole run.
 
+- The main checkout's `.git/commondir`, which git follows in any git directory, so one that names
+  another directory points the host's git at that directory's config and hooks: checked by `lstat`
+  (`assertCommondir`, `src/guard.ts`) before any git call, since git fails on a bad one and hangs on
+  a FIFO, which is never opened. Absent and a regular file holding `.` read alike: Sandcastle creates
+  `.` at each sandbox open from 0.14.2, so reading it as a change would stop every run at its
+  second open. Any other content, a symlink, a directory or a special file stops the run, a
+  `GuardStop` mid-run and an `OperatorError` when a fingerprint is first taken; it is not in `files`.
+  A project root that is a linked worktree has its record watched as a person's worktree's
+  (`personRecords`). `test/guard-commondir.test.ts`.
 - `config`, the main worktree's `config.worktree` (present or absent, and its content; compared by
   key as `config` is, with no key let through, `test/guard-config-worktree.test.ts`), `HEAD`,
   `info/*` (not `info/refs`, an index for the dumb HTTP transport that a repack rewrites, nor
