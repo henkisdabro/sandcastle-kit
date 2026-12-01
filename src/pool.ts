@@ -1090,12 +1090,14 @@ export const withSlot = async <T>(pool: PoolName, label: string, fn: () => Promi
 let extras = 0;
 
 /**
- * Removes the locks named for one process (an extra slot's, an uncounted one's) whose holder is gone. The name is unique
+ * Removes the locks named for one process (an extra slot's, an uncounted one an earlier kit wrote per run) whose holder is gone. The name is unique
  * to its process, so a killed holder's lock is never taken over: it would stay for good.
  */
 const sweepOwnNamed = () => {
   mkdirSync(DIR, { recursive: true });
-  for (const f of readdirSync(DIR).filter((f) => (f.includes("-extra-") || f.includes(UNCOUNTED)) && f.endsWith(".lock"))) {
+  // A machine-wide place (`<pool>-waiting-<place>.lock`) is shared, not named for one process: removing it here, unguarded,
+  // could delete the lock another process has just taken over, so `takeLock` alone takes a dead holder's place.
+  for (const f of readdirSync(DIR).filter((f) => (f.includes("-extra-") || f.includes(UNCOUNTED)) && f.endsWith(".lock") && !/-waiting-\d+\.lock$/.test(f))) {
     const content = read(join(DIR, f));
     if (content && !holderRunning(parseLock(content).pid)) rmSync(join(DIR, f), { force: true });
   }

@@ -2405,7 +2405,10 @@ slot is freed (the sandbox is never unseen) and released with the lease it retur
 The places are machine-wide, `maxGates` of them numbered from 0, and each is taken with an exclusive
 create through `takeLock` (as a numbered slot is), so two runs racing for the last one cannot both
 get it; a place whose holder is dead is taken over, and one left by a killed holder counts for
-nothing (`holderRunning`). `uncountSlot` first counts the live waiting locks of every run, whatever
+nothing (`holderRunning`).
+Only `takeLock`'s guarded takeover removes a dead holder's place: the sweep of locks named for one
+process (`sweepOwnNamed`) skips them, since an unguarded removal of a shared name could delete the
+lock another process has just taken. `uncountSlot` first counts the live waiting locks of every run, whatever
 a lock is named, and with `maxGates` of them (`uncountRoom`) returns nothing and leaves the lease
 alone: the ticket keeps its counted slot while it waits. `createGateSeat` asks `uncountRoom` before
 it tells the scheduler (`gateWait`), so a worker is not freed for a ticket that stays on its slot.
