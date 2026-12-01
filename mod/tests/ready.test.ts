@@ -154,21 +154,22 @@ test("a hung read is given up at its timeout, and holds up neither a redraw nor 
 });
 
 test("a failed read keeps the last good count for an hour and then shows the bare mark, never an error", async ($, on) => {
-  const w = world(on, { [KEY]: entry(20, ["1", "2"]) });
+  // Fifty minutes old at the start, so the hour is up ten minutes in: the fake clock steps through every
+  // timer it passes, so a longer wait only costs the harness's 5 s limit on a loaded machine.
+  const w = world(on, { [KEY]: entry(50, ["1", "2"]) });
   w.exit = 1;
   w.out = "gh: not signed in";
   await $.session.start(START);
   await w.clock.settle();
   expect(w.reads.length).toBe(1);
-  expect(w.store.get(KEY)).toEqual({ at: T0 - 20 * MIN, ids: ["1", "2"], ok: false, tried: T0 });
+  expect(w.store.get(KEY)).toEqual({ at: T0 - 50 * MIN, ids: ["1", "2"], ok: false, tried: T0 });
   expect(await markNow($)).toBe(READY(2));
-  // Tried again every ten minutes, not at every look.
+  // Tried again every ten minutes, not at every look; the count is still kept a minute short of the hour.
   await w.clock.advance(9 * MIN);
   expect(w.reads.length).toBe(1);
+  expect(await markNow($)).toBe(READY(2));
   await w.clock.advance(2 * MIN);
   expect(w.reads.length).toBe(2);
-  // 20 minutes old at the start, so the hour is up 40 minutes in.
-  await w.clock.advance(31 * MIN);
   expect(await markNow($)).toBe("sandcastle");
   expect(w.statuses.filter((s) => s !== undefined)).toEqual([]);
 });
