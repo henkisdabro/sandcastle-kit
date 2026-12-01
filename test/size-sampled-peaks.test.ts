@@ -125,8 +125,8 @@ test("a peaks file of lines written before the marker, each with anonMib 1, pric
   assert.ok(!out.includes("Gate figure: 0 GiB"), out);
   assert.ok(!out.includes("Agent baseline: 0 GiB"), out);
   const rec = recommend(13.7 * GIB, 12, old, NOW);
-  // The highest peak is 5177 + 7 x 30 = 5387 MiB: x 1.1 = 5925.7, rounded up 5926 MiB = 5.79 GiB; 11.7 GiB usable fits 2 of them.
-  assert.deepEqual([rec.gateFrom, rec.baselineFrom, rec.byMemory, rec.sandboxes, rec.gates], ["peak", "gate", 2, 2, 2]);
+  // The highest peak is 5177 + 7 x 30 = 5387 MiB: x 1.1 = 5925.7, rounded up 5926 MiB = 5.79 GiB; 11.7 GiB usable fits one gate and the container waiting beside it (11.58 GiB), and nothing more.
+  assert.deepEqual([rec.gateFrom, rec.baselineFrom, rec.byMemory, rec.sandboxes, rec.gates], ["peak", "gate", 1, 1, 1]);
   assert.match(out, /Gate figure: 5\.26 GiB, cgroup `memory\.peak`[^\n]*plus 10% is 5\.79 GiB\./);
   assert.ok(rec.sandboxes <= GATE_VM.NCPU, "no more than the CPUs allow");
   // Nothing priced from anon, so no warning, and doctor keeps its info line while the limits are the defaults.
@@ -181,7 +181,7 @@ test("a project whose peak is under the floor is not measured: size keeps the as
   assert.deepEqual([recommend(13.7 * GIB, 12, peaks, NOW).gateFrom], ["assumed"]);
 });
 
-test("a VM with less than one gate figure usable says it cannot fit a gate sandbox, with no negative number", () => {
+test("a VM with less than a gate figure and its waiting container usable says it cannot fit a gate sandbox, with no negative number", () => {
   // Gate anon 2560 MiB -> 2816 MiB = 2.75 GiB; agent anon 820 -> 902 MiB = 0.88 GiB. A 2 GiB VM has 0 GiB usable after
   // the 2 GiB headroom: 1 gate + floor(-2.75 / 0.88) was "memory allows -3".
   const figures = ran({ peakMib: 5734, anonMib: 2560, agentAnonMib: 820, sampled: 2 });
@@ -193,7 +193,7 @@ test("a VM with less than one gate figure usable says it cannot fit a gate sandb
     assert.match(rec.gatesBy, /^at least 1 \(CPUs: floor\(12 \/ 6\) = 2; memory: cannot fit one gate sandbox: /, `${gib} GiB`);
     const out = text(sizeLines(reading(figures, {}, info), {}, {}));
     assert.ok(!NEGATIVE.test(out), `${gib} GiB:\n${out}`);
-    assert.match(out, /This VM's memory cannot fit one gate sandbox, so maxSandboxes is 1 and maxGates 1, the least a pool takes\./);
+    assert.match(out, /This VM's memory cannot fit one gate sandbox and the container waiting beside it, so maxSandboxes is 1 and maxGates 1, the least a pool takes\./);
     const [warning] = poolWarnings(reading(figures, {}, info), {}, { maxSandboxes: 1, maxGates: 1 });
     assert.ok(warning, `${gib} GiB: 1 gate needs 2.75 GiB`);
     assert.ok(!NEGATIVE.test(warning), `${gib} GiB: ${warning}`);
@@ -205,10 +205,10 @@ test("a VM with less than one gate figure usable says it cannot fit a gate sandb
 });
 
 test("a VM that fits one gate sandbox still says how many sandboxes memory allows", () => {
-  // 6 GiB: 4 GiB usable; 1 gate at 2.75 GiB + floor(1.25 / 0.88) = 1 more.
-  const rec = recommend(6 * GIB, 12, ran({ peakMib: 5734, anonMib: 2560, agentAnonMib: 820, sampled: 2 }), NOW);
-  assert.deepEqual([rec.byMemory, rec.sandboxes, rec.gates], [2, 2, 1]);
-  assert.match(text(sizeLines(reading(ran({ peakMib: 5734, anonMib: 2560, agentAnonMib: 820, sampled: 2 }), {}, { ...GATE_VM, MemTotal: 6 * GIB }), {}, {})), /This VM's memory fits 2 sandboxes, so maxSandboxes is 2 and maxGates 1\./);
+  // 10 GiB: 8 GiB usable; 1 gate and its waiting container at 5.5 GiB + floor(2.5 / 0.88) = 2 more.
+  const rec = recommend(10 * GIB, 12, ran({ peakMib: 5734, anonMib: 2560, agentAnonMib: 820, sampled: 2 }), NOW);
+  assert.deepEqual([rec.byMemory, rec.sandboxes, rec.gates], [3, 3, 1]);
+  assert.match(text(sizeLines(reading(ran({ peakMib: 5734, anonMib: 2560, agentAnonMib: 820, sampled: 2 }), {}, { ...GATE_VM, MemTotal: 10 * GIB }), {}, {})), /This VM's memory fits 3 sandboxes, so maxSandboxes is 3 and maxGates 1\./);
 });
 
 test("the peaks file keeps the marker a line was written with", async () => {

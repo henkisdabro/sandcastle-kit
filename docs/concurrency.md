@@ -50,8 +50,14 @@ the slot, and the header still counts its container.
 The status view's MACHINE lane keeps those apart: its sandboxes gauge counts the slots against the
 limit and adds `+N for gates` for the N sandboxes outside it (`sandboxes 3/3 +1 for gates`), the
 same figure the run's start line gives as `1 waiting for a gates slot, outside the limit`.
-Up to `maxGates` tickets per run wait so; a ticket leaves that limit once its gates slot is granted,
-so the next ticket that waits can move off the count too.
+Up to `maxGates` tickets wait so across the whole machine, whatever the number of live runs: each
+takes one of `maxGates` numbered places (`sandboxes-waiting-0.lock` ... , taken with an exclusive
+create, so two runs racing for the last one cannot both get it), and a place whose holder died is
+free again.
+A ticket that finds every place taken keeps its counted slot while it waits, as before the move
+existed, and still reaches its gates.
+A ticket keeps its place through its gates and gives it back when it takes a counted slot again (a
+repair pass) or its container closes, so the next ticket that waits can move off the count then.
 It takes a counted slot again before a repair pass, ahead of tickets that have not started.
 
 Live runs also split the sandbox slots between them, by **share**.
@@ -128,20 +134,20 @@ The status header's `this run` row shows it beside demand and share (`wants 4 ·
 live, and recommends the limits above, naming the figure that set each.
 A gate runs inside a sandbox, so the gates' sandboxes are priced at a **gate figure** and the rest
 at an **agent baseline**, what a sandbox needs between gates.
-Gates are the smaller of `floor(VM CPUs / 6)` and `floor((VM memory - 2 GiB) / the gate figure)`, at
-least 1; sandboxes are those gates plus
-`floor((VM memory - 2 GiB - gates x the gate figure) / the agent baseline)`, at least 1 and at most
+Gates are the smaller of `floor(VM CPUs / 6)` and `floor((VM memory - 2 GiB) / (2 x the gate figure))`
+(each gate has a container waiting outside the count beside it, priced the same), at least 1;
+sandboxes are those gates plus
+`floor((VM memory - 2 GiB - 2 x gates x the gate figure) / the agent baseline)`, at least 1 and at most
 the smaller of 12 and the VM's CPUs, and the gates never more than the sandboxes.
 The 2 GiB headroom and the 6 CPUs a gate wants are assumptions, and are printed with the answer.
 On native Linux Docker the VM's memory is the whole host's, so the 2 GiB covers less: the desktop
 and everything else share it.
 
 A ticket waiting for or in its gates keeps its container outside the sandbox limit (above), so the
-VM can hold more containers than `maxSandboxes`.
-The ruling (ADR 0001) caps those at `maxGates` across the machine and prices
-`maxSandboxes + maxGates` containers; until #1002 lands, the cap is `maxGates` per live run and the
-recommendation above does not count them, so leave memory for them when two or more runs share the
-VM.
+VM can hold more containers than `maxSandboxes`: at most `maxGates` more, across the machine (ADR
+0001).
+So the pool is `maxSandboxes + maxGates` containers, and `size`, doctor and the run's start line
+price those `maxGates` extra containers at the gate figure too.
 
 The two figures are **measured** once runs have been recorded, and both assumed (1.5 GiB, and the
 answer says so) until then.
@@ -231,10 +237,11 @@ A line records that it was written this way (`sampled`): the anonymous figures o
 which may hold a reading taken after the gates, are not used, and a figure under 256 MiB is a
 sandbox at rest and does not count either, so those runs are priced from the peak until a newer run
 has recorded them.
-A VM whose memory less the headroom is under one gate figure is told it cannot fit one gate sandbox;
-the pool keeps 1 and 1.
+A VM whose memory less the headroom is under two gate figures (a gate sandbox and the container
+waiting beside it) is told it cannot fit one gate sandbox; the pool keeps 1 and 1.
 When the gate figure is `anonMib`, the agent baseline is not the cache-inclusive `agentMib` and the
-effective limits, priced the same way (`min(maxGates, maxSandboxes)` gates at the gate figure, the
+effective limits, priced the same way (`min(maxGates, maxSandboxes)` gates at the gate figure, `maxGates`
+more containers at the gate figure for the tickets waiting for a gates slot outside the count, the
 other sandboxes at the agent baseline), need more than the VM's memory less the headroom, doctor and
 the run's start line warn, naming both numbers and the `config.json` key (or the `SANDCASTLE_MAX_*`
 variable that overrides it).

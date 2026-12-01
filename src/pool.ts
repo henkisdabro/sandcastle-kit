@@ -310,7 +310,7 @@ export const withLockSync = <T>(file: string, label: string, fn: () => T, timeou
 
 export type SlotLock = { pid: number; run: string; label: string };
 
-/** In the name of a lock outside the count (`uncountSlot`): `<pool>-waiting-<run>-<n>.lock`, which the status view's slot count (`readPool`) tells apart from a slot. */
+/** In the name of a lock outside the count (`uncountSlot`): `<pool>-waiting-<place>.lock`, which the status view's slot count (`readPool`) tells apart from a slot. */
 const UNCOUNTED = "-waiting-";
 
 /**
@@ -1090,48 +1090,61 @@ export const withSlot = async <T>(pool: PoolName, label: string, fn: () => Promi
 let extras = 0;
 
 /**
- * Removes the locks named for one process (an extra slot's, an uncounted one's) whose holder is gone. The name is unique
+ * Removes the locks named for one process (an extra slot's, an uncounted one an earlier kit wrote per run) whose holder is gone. The name is unique
  * to its process, so a killed holder's lock is never taken over: it would stay for good.
  */
 const sweepOwnNamed = () => {
   mkdirSync(DIR, { recursive: true });
-  for (const f of readdirSync(DIR).filter((f) => (f.includes("-extra-") || f.includes(UNCOUNTED)) && f.endsWith(".lock"))) {
+  // A machine-wide place (`<pool>-waiting-<place>.lock`) is shared, not named for one process: removing it here, unguarded,
+  // could delete the lock another process has just taken over, so `takeLock` alone takes a dead holder's place.
+  for (const f of readdirSync(DIR).filter((f) => (f.includes("-extra-") || f.includes(UNCOUNTED)) && f.endsWith(".lock") && !/-waiting-\d+\.lock$/.test(f))) {
     const content = read(join(DIR, f));
     if (content && !holderRunning(parseLock(content).pid)) rmSync(join(DIR, f), { force: true });
   }
 };
 
-let waiters = 0;
-
 /**
- * Moves a held sandbox lease to a lock outside the count (`<pool>-waiting-<run>-<n>.lock`, the content a slot has) while
+ * Moves a held sandbox lease to a lock outside the count (`<pool>-waiting-<place>.lock`, the content a slot has) while
  * its container lives on, and frees the numbered slot: a ticket whose sandbox only waits for a gates slot takes
  * none of the limit, so another ticket's agent pass can run meanwhile. Like an extra slot (`withExtraSlot`) it is outside the
  * numbered locks `tryAcquire` takes, is released with the returned lease and at exit, and counts for nothing once its holder
- * is dead (`holderRunning`; the next one taken removes its file). Unlike it, it is not in `members()`' `held` (the shares)
+ * is dead (`holderRunning`: `takeLock` takes the place over). Unlike it, it is not in `members()`' `held` (the shares)
  * and not in `lastFreeSlot`'s count (`liveSlots` leaves it out); `usage()` reads it, so the live containers can pass the
  * limit by as many as are waiting, and the status view counts it apart (`+N for gates`). The uncounted lock is written
  * before the numbered one is freed, so the sandbox is never unseen. The lease moved is released (a second `release` does nothing).
+ *
+ * The places are machine-wide: `maxGates` of them, numbered from 0 and each taken with an exclusive create (`takeLock`), so
+ * runs racing for the last one cannot both get it, and all the uncounted containers on the machine stay within `maxGates`
+ * however many runs are live (the size recommendation prices exactly that many). With every place taken it returns undefined
+ * and the lease is untouched: the ticket keeps its counted slot while it waits, as before the move existed.
  */
-export const uncountSlot = (lease: SlotLease, label: string): SlotLease => {
+export const uncountSlot = (lease: SlotLease, label: string): SlotLease | undefined => {
   const from = leased.get(lease);
   if (!from) throw new Error("uncountSlot: not a lease of this pool");
   sweepOwnNamed();
-  const file = join(DIR, `${from.pool}${UNCOUNTED}${RUN_ID}-${waiters++}.lock`);
-  const mine = `${process.pid} ${randomUUID()} run=${RUN_ID} ${label}\n`;
-  writeFileSync(file, mine, { flag: "wx" });
-  held.set(file, mine);
-  lease.release();
-  let released = false;
-  return {
-    release() {
-      if (released) return;
-      released = true;
-      held.delete(file);
-      releaseLock(file, mine);
-    },
-  };
+  // Counted by what lives, whatever a lock is named: a kit that wrote its uncounted lock per run (before the places) still counts.
+  if (!uncountRoom(from.pool)) return undefined;
+  for (let place = 0; place < limit("gates"); place++) {
+    const file = join(DIR, `${from.pool}${UNCOUNTED}${place}.lock`);
+    const { mine } = takeLock(file, `run=${RUN_ID} ${label}`);
+    if (!mine) continue;
+    held.set(file, mine);
+    lease.release();
+    let released = false;
+    return {
+      release() {
+        if (released) return;
+        released = true;
+        held.delete(file);
+        releaseLock(file, mine);
+      },
+    };
+  }
+  return undefined;
 };
+
+/** Whether a place outside the count is free now (`uncountSlot` may still lose a race for it): the live waiting locks of every run are fewer than `maxGates`. */
+export const uncountRoom = (pool: PoolName = "sandboxes"): boolean => liveSlots(pool, undefined, true).length - liveSlots(pool).length < limit("gates");
 
 /**
  * Runs `fn` with an extra slot of `pool`: a lock outside the numbered ones

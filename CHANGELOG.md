@@ -53,6 +53,12 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   `/sandcastle update` looks for them. Hooks, CI, `.sandcastle/`, Claude Code's settings and hooks,
   `.envrc`, mise's config and `.tool-versions` stay held whatever it says.
 
+- **`sandcastle size` may now recommend smaller limits on the same VM.** The sandboxes of tickets
+  that only wait for a gates slot live outside `maxSandboxes`, at most `maxGates` of them on the
+  machine, and are now priced: the pool is `maxSandboxes + maxGates` containers. If you set
+  `maxSandboxes` or `maxGates` by hand, run `sandcastle size` again and compare; doctor warns when
+  your limits no longer fit the VM (#1002).
+
 ### Added
 
 - **`"attribution": false` in `~/.config/sandcastle-kit/config.json` drops Claude Code's
@@ -60,7 +66,18 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   and no "Generated with Claude Code" pull request footer. Attribution stays on unless the key is
   set to `false`, so runs are unchanged until you set it.
 
+### Changed
+
+- **`sandcastle size`, doctor's pool warning and the start-line warning price `maxSandboxes +
+  maxGates` containers**: `maxGates` more at the gate figure for the tickets waiting for a gates
+  slot outside the count, so the recommended limits are smaller on the same VM (#1002).
+
 ### Fixed
+
+- **Containers of tickets that only wait for a gates slot are capped at `maxGates` across the whole
+  machine, not per run**, so several live runs can no longer hold more containers than the pool was
+  sized for. A ticket past the cap keeps its counted slot while it waits, and still reaches its
+  gates (#1002).
 
 - **The host's git no longer runs hooks defined in git config.** From git 2.54 a hook can be
   defined in config (`hook.<name>.command`), which the kit's hooks-off setting did not reach: one
