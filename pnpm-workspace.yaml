@@ -1,5 +1,10 @@
 allowBuilds:
   esbuild: true
+# Sandcastle 0.15.0 was adopted a day after release, inside a release-age cooldown (pnpm checks it on a
+# frozen install too). This exact version was reviewed and is published with npm provenance from its
+# tagged commit. Harmless once it is older than any cooldown; drop it with the next Sandcastle bump.
+minimumReleaseAgeExclude:
+  - '@ai-hero/sandcastle@0.15.0'
 # Sandcastle's worktree create reuses the worktree the kit adds under the host-git mutex and then runs
 # a host `git fetch origin <branch>` plus a fast-forward outside it, with a 30 s limit: an origin that
 # does not answer fails every open. The patch skips that refresh. Remove it once upstream has an option
@@ -7,4 +12,4 @@ allowBuilds:
 # It also stops Sandcastle forwarding every key of .sandcastle/.env into each container, past the
 # kit's allowlisted sandbox environment (#996).
 patchedDependencies:
-  '@ai-hero/sandcastle@0.14.1': patches/@ai-hero__sandcastle@0.14.1.patch
+  '@ai-hero/sandcastle@0.15.0': patches/@ai-hero__sandcastle@0.15.0.patch

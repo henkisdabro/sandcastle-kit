@@ -70,7 +70,7 @@ export const sandcastlePatchProblems = (kit = KIT): string[] => {
     }
     return undefined;
   };
-  // 0.14.1's `create` reaches its reuse path through `addOrReuseBranchWorktree`, and `createSandbox` opens with `setUpWorktreeSandbox`.
+  // `create` reaches its reuse path through `addOrReuseBranchWorktree`, and `createSandbox` opens with `setUpWorktreeSandbox`.
   const reuse = slice("var reuseCollidingWorktree = (", "return { path: normalize(collision.path), branch };");
   if (reuse === undefined || /fastForwardFromOrigin\s*\(/.test(reuse)) problems.push("the kit's patch is not applied: a sandbox open refreshes its branch from origin (#711)");
   const open = slice("var setUpWorktreeSandbox = (", "yield* create(");
