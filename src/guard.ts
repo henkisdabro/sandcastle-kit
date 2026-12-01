@@ -280,6 +280,7 @@ export const replaceRefsWarning = (fingerprint: Fingerprint): string | undefined
  * or a pipeline that ended meanwhile, for a branch that moved.
  */
 export const gitFingerprint = (project: Project, share?: Pick<Fingerprint, "branches" | "flying">): Fingerprint => {
+  assertCommondir(project);
   const dir = commonDir(project.root);
   const inside = (sub: string) => (existsSync(join(dir, sub)) ? readdirSync(join(dir, sub)).map((f) => join(dir, sub, f)) : []);
   // HEAD too: a sandbox that repoints it makes the host's landing merge commit on another branch,
@@ -351,6 +352,48 @@ const configWorktreeAt = (path: string) => {
   return !!at && !(at.isFile() && at.size === 0);
 };
 
+// Why the main checkout's `.git/commondir` is not one git follows to the repository itself, in a few words, or undefined.
+// Git reads that file in any git directory, so one that names another directory points the host's git at that directory's
+// config and hooks. Absent and a regular file holding `.` read alike: Sandcastle (0.14.2 on) creates `.` at each sandbox
+// open, so reading it as a change would stop every run at its second open (the lesson of `config.worktree`). Told by `lstat`
+// only, never opened unless a regular file: a blocking read of a FIFO would hang the run, and `sh` has no timeout.
+const commondirState = (path: string): string | undefined => {
+  const at = lstatSync(path, { throwIfNoEntry: false });
+  if (!at) return undefined;
+  if (at.isFile()) {
+    // Git strips its line end, as `personRecords` does.
+    let text: string;
+    try {
+      text = readFileSync(path, "utf8").replace(/[\r\n]+$/, "");
+    } catch {
+      return "cannot be read";
+    }
+    return text === "." ? undefined : `names ${JSON.stringify(text.length > 80 ? text.slice(0, 80) : text)}`;
+  }
+  if (at.isSymbolicLink()) return "is a symlink";
+  if (at.isDirectory()) return "is a directory";
+  const kind = at.isFIFO() ? "FIFO" : at.isSocket() ? "socket" : at.isCharacterDevice() ? "character device" : at.isBlockDevice() ? "block device" : "special file";
+  return `is a ${kind}`;
+};
+
+/**
+ * Stops on a main checkout's `.git/commondir` that is anything but absent or `.`, before any git call (git fails on a bad
+ * one and hangs on a FIFO). With `when` (mid-run) it is a `GuardStop`; without, an `OperatorError`, so nothing starts on a
+ * redirected repository. A project root that is a linked worktree has a `.git` file, not a directory: its own record,
+ * `commondir` included, is already watched by `personRecords`, since it is not a kit record.
+ */
+export const assertCommondir = (project: Project, when?: string) => {
+  const dotGit = join(project.root, ".git");
+  if (!lstatSync(dotGit, { throwIfNoEntry: false })?.isDirectory()) return;
+  const words = commondirState(join(dotGit, "commondir"));
+  if (words === undefined) return;
+  const restore = "Once nothing runs, `printf . > .git/commondir` (or removing the file) puts it right; inspect where it points before running any git command there.";
+  const said = `.git/commondir changed while sandboxes ran: it ${words}, which points git at another repository's config and hooks.`;
+  if (when === undefined) {
+    throw new OperatorError(`.git/commondir ${words}, which points git at another repository's config and hooks, so nothing starts. ${restore}`);
+  }
+  throw new GuardStop(`STOPPED ${when}: ${said} ${restore}`, { what: ".git/commondir changed while sandboxes ran" });
+};
 
 /**
  * Whether the record `name` is one the kit made for a sandbox: a kit name whose `gitdir` sits under the project's
@@ -1093,6 +1136,8 @@ const acceptedRewrite = new Map<string, { from: string; to: string }>();
 // restored (the work is the kit's and the copy is exact); one that moved while its ticket was not
 // running is a stop.
 export const assertGitUnchanged = (project: Project, before: Fingerprint, when: string, gatesOnly = false) => {
+  // Before any git call: a `.git/commondir` that names nothing makes every git command fail, and a FIFO there hangs one.
+  assertCommondir(project, when);
   const now = gitFingerprint(project);
   const base = project.baseBranch;
   const root = project.root;

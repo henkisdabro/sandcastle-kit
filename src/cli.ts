@@ -173,7 +173,7 @@ import { apply as leanApply, checkHooks, measure as leanMeasure, plan as leanPla
 import { lintQueue } from "./lint.ts";
 import { limit, parseCapArgs, setCap, standing, standingLine } from "./pool.ts";
 import { dockerRunner, preview, previewLines, unlanded } from "./preview.ts";
-import { changelogSince, closingReport, drainTotals, type Facts, findRun, gather, operatorSteps, summary } from "./report.ts";
+import { changelogSince, closingReport, drainTotals, type Facts, findRun, gather, operatorSteps, runLogsRoot, summary } from "./report.ts";
 import { LABEL_LAG_REMINDER, makeTracker, parseRequeueArgs, requeueTicketWithEffect } from "./tracker.ts";
 import { archiveFinishedLogs, assertCleanBase, exitOnSignal, forgetHead, namedTicketsFromEnv, parseRunArgs, preflight, readOutcomes, recordDrain, rewordLibraryLines } from "./run.ts";
 import { claudeCredentials, cleanProject, ensureImage, KIT, machineSettings, projectApiKeySpend, sandboxCpus } from "./sandbox.ts";
@@ -666,22 +666,31 @@ try {
       break;
     }
     case "report": {
+      // A linked worktree has no logs of its own: read the main worktree's record, from the root that
+      // holds it (relative mounts resolve from the working directory). stderr, so --changelog's stdout
+      // stays the changelog alone.
+      const logs = runLogsRoot(root);
+      if (logs.main) {
+        process.chdir(logs.root);
+        console.error(`Reading the run record in ${logs.root} (this worktree has none); run the commands and read the logs below from there.`);
+      }
+      const readRoot = logs.root;
       if (args.includes("--changelog")) {
         const at = args.indexOf("--since");
         const since = at === -1 ? undefined : args[at + 1];
         if (at !== -1 && (!since || since.startsWith("--"))) throw new OperatorError("`--since` takes a git ref: `sandcastle report --changelog --since v1.2.0`.");
-        console.log(changelogSince(await loadProject(root), since));
+        console.log(changelogSince(await loadProject(readRoot), since));
         break;
       }
       const at = args.indexOf("--run");
       if (at !== -1) {
         const value = args[at + 1];
         if (!value || value.startsWith("--")) throw new OperatorError("`--run` takes a pid or a start time: `sandcastle report --run 4242`.");
-        const project = await loadProject(root);
+        const project = await loadProject(readRoot);
         console.log(await closingReport(project, undefined, findRun(project.root, value)));
         break;
       }
-      console.log(await closingReport(await loadProject(root)));
+      console.log(await closingReport(await loadProject(readRoot)));
       break;
     }
     case "build": {

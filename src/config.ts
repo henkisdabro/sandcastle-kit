@@ -106,9 +106,10 @@ export type ProjectConfig = {
    */
   cpus?: number | false;
   /**
-   * The memory each sandbox container may use (`docker update --memory`, swap included), bytes or a
-   * string such as `"6g"` or `"512m"`, at least `MIN_MEMORY`. Unset: a figure above the project's
-   * measured anonymous memory (`memoryLimit`, src/size.ts) once it has enough samples, else none.
+   * The memory each sandbox container may use (`docker run --memory`, swap included, set when the
+   * container starts), bytes or a string such as `"6g"` or `"512m"`, at least `MIN_MEMORY`. Unset: a
+   * figure above the project's measured anonymous memory (`memoryLimit`, src/size.ts) once it has
+   * enough samples, else none.
    * `false`: no limit.
    */
   memory?: number | string | false;

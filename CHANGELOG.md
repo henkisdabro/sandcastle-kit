@@ -9,6 +9,27 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ## [Unreleased]
 
+### Upgrading
+
+- **A project's `setup` steps now run under the sandbox memory limit.** The limit is set when the
+  container starts rather than after the open, so a `setup` step that needed more than the limit
+  now fails the open with exit 137. Raise `memory` in `.sandcastle/config.ts` to fix it. (#1026)
+
+### Changed
+
+- The sandbox memory limit is set when the container starts (`docker run --memory`) instead of with
+  `docker update` after the open, so the project's `setup` steps run under it. (#1026)
+
+### Fixed
+
+- The guard now watches the main checkout's `.git/commondir`, which could point the host's git at
+  another repository's config and hooks. A run stops, before any git command, when it names
+  anything but the repository itself (a path, a symlink, a FIFO); an absent file or one holding `.`
+  is fine. (#1027)
+- `sandcastle report`, `report --run` and `report --changelog` run from a linked worktree with no
+  run record of its own read the main worktree's record, and say so on stderr, instead of printing
+  only "No run recorded yet." (#1035)
+
 ## [0.27.0] - 2026-12-01
 
 ### Upgrading

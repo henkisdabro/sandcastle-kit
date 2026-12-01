@@ -1693,8 +1693,8 @@ any already set: the host's pairs never reach a container, and a commit or merge
 otherwise start `git maintenance run --auto` and a detached `git gc --auto` repack and prune in the
 `.git` every sandbox shares, in a container that may be stopped before it ends; in the environment
 and not the image, so no rebuild, `test/sandbox-git-maintenance-off.test.ts`), command-running
-config pinned, `.git` fingerprint (config, the main worktree's `config.worktree`, HEAD, info, hooks,
-replace refs, `shallow`, `objects/info/alternates`;
+config pinned, `.git` fingerprint (`commondir`, checked first, config, the main worktree's
+`config.worktree`, HEAD, info, hooks, replace refs, `shallow`, `objects/info/alternates`;
 `info/refs` and `info/exclude` are left out: the first is a dumb-transport index `git repack`
 rewrites, the second holds ignore patterns only, runs nothing and is written by the operator's own
 tools mid-run (Claude Code's runtime block), while `info/attributes`, `grafts`, `sparse-checkout`
@@ -1921,6 +1921,7 @@ From 0.14.2 it also mounts read-only the common directory's own `commondir` (cre
 host, holding `.`, at each open) and each record's `commondir` and `gitdir` that exist when the
 sandbox opens; a record git adds after that open stays writable from that sandbox, so the kit's
 record checks still cover it.
+The kit's own check covers the main checkout's `commondir` too (`assertCommondir`).
 None of it replaces the kit's guard: a host-side rewrite of `.git/config` by rename may detach the
 read-only mount in a live container, the rest of `.git` (refs, objects, `modules/`, the rest of
 each worktree record, and any record added after the open) stays writable, and the kit's own host
@@ -2065,6 +2066,15 @@ Every entry is read by `entryHash`: a regular file by its content, a link by its
 as one (its files listed apart), and anything else - a FIFO a sandbox planted - by its kind, never
 opened, since a blocking read would hang the whole run.
 
+- The main checkout's `.git/commondir`, which git follows in any git directory, so one that names
+  another directory points the host's git at that directory's config and hooks: checked by `lstat`
+  (`assertCommondir`, `src/guard.ts`) before any git call, since git fails on a bad one and hangs on
+  a FIFO, which is never opened. Absent and a regular file holding `.` read alike: Sandcastle creates
+  `.` at each sandbox open from 0.14.2, so reading it as a change would stop every run at its
+  second open. Any other content, a symlink, a directory or a special file stops the run, a
+  `GuardStop` mid-run and an `OperatorError` when a fingerprint is first taken; it is not in `files`.
+  A project root that is a linked worktree has its record watched as a person's worktree's
+  (`personRecords`). `test/guard-commondir.test.ts`.
 - `config`, the main worktree's `config.worktree` (present or absent, and its content; compared by
   key as `config` is, with no key let through, `test/guard-config-worktree.test.ts`), `HEAD`,
   `info/*` (not `info/refs`, an index for the dumb HTTP transport that a repack rewrites, nor
@@ -2612,7 +2622,7 @@ first time a sampled sandbox answers `memory.stat` but not `memory.pressure`, an
 the autonomy loop's (`TurnOptions.psi`, made once in `src/cli.ts`), so a run of several turns prints one
 `Memory pressure: the sandboxes' kernel has no PSI ...` line in all.
 
-**The memory limit** (`memoryLimit` and `sandboxMemory` in `src/size.ts`, `limitMemory`, `oomKills`
+**The memory limit** (`memoryLimit` and `sandboxMemory` in `src/size.ts`, `dockerOptions`, `oomKills`
 and `oomNote` in `src/sandbox.ts`): a project's `memory` (bytes after `loadProject`, which turns
 `"6g"` into them through `memoryBytes`; `false` none) is the limit, cut to the VM's `MemTotal`;
 unset, `memoryLimit` gives `MEMORY_HEADROOM` (1.5) x the higher of the project's own `anonMib` and
@@ -2625,12 +2635,15 @@ none, as the kernel reclaims it before it kills).
 `memoryLine` and puts the bytes on both the ticket's and the gate-only `project`; `sandcastle gates`
 and `land` do the same in `gateOnly` (`src/cli.ts`), which reads `docker info` once for both limits
 (`sandboxMemory` reads it only to cap a limit, so not at all with `memory: false`).
-Each open (`createSandbox` in the pipeline's `open`, `gateBase`, `landInSandbox`) is followed by
-`limitMemory`: `docker update --memory <b> --memory-swap <b>` on the container `containerOf` names
-(`sandboxId`, else the kernel's hostname file, as `withContainerCpus` does), after the ready hooks,
-since Sandcastle's Docker provider takes no memory option; a kernel that refuses `--memory-swap` (no
-swap accounting) gets `--memory` alone and one line saying so, and a failed update says one line and
-the sandbox runs unlimited.
+Every open (`createSandbox` in the pipeline's `open`, `gateBase`, `landInSandbox`) sets it through
+`docker({ memory })` in `dockerOptions`, beside `cpus`: Sandcastle turns it into `docker run --memory <b>
+--memory-swap <b>`, so the limit holds from the container's start and every ready hook, the project's
+`setup` included, runs under it.
+No swap fallback: a kernel with no swap accounting makes `docker run` warn and limit memory alone, and a
+`docker run` that refuses the limit fails the open like any other refused open.
+No `pidsLimit`: nothing measures a figure for it, and a gate can start many processes.
+The CPU limit still moves with `docker update --cpus` (`withContainerCpus`), since it changes while the
+sandbox is open.
 An OOM kill is a SIGKILL like any other (exit 137), so `memory.events` is read through the sandbox's
 `exec` (`oomKills`): `oom_kill` counts the container's processes killed by any OOM killer, the VM's
 included, and `oom` rises only when the container reached its own `memory.max`. `oomNote` words a rise
@@ -2644,7 +2657,8 @@ Around an agent pass they are read before it and after it: a pass that throws ge
 error's first line (`withOom`), which is the line `agentFailure` keeps for the ticket's note, and a
 pass that returned with a kill under it (a test the agent started, the largest process) gets one
 console line.
-A `setup` step runs before the limit applies, so one that balloons is neither held nor named.
+A `setup` step runs under the limit: one killed there fails the open with the step's exit 137
+(`assertSetup`), not named as out of memory.
 `test/sandbox-memory.test.ts` and `test/pipeline-oom.test.ts` hold it.
 
 **CPU pressure** is read in the same `sampling` loop (the first read as a pass starts, then every
