@@ -482,7 +482,7 @@
             <h3>Shares the machine</h3>
             <ul>
               <li><b>Several projects at once.</b> Runs in different projects split the machine's sandbox slots between them rather than starving each other. The pool keeps one slot for a landing while one is near, so a green branch does not wait behind a ticket, and lets a ticket take it otherwise, so no slot sits idle. A ticket waiting only for a gates slot lends its sandbox slot to another ticket's agent pass. <code>sandcastle cap 2</code> limits a live run's share.</li>
-              <li><b>CPU and memory counted.</b> Each sandbox has a CPU limit, and a memory limit once the project is measured. Landing, base and verify gates take the run's next free gate slot before ticket gates; <code>sandcastle size</code> recommends pool limits from measured memory, and doctor warns when they exceed the VM.</li>
+              <li><b>CPU and memory counted.</b> Each sandbox has a CPU limit, and a memory limit once the project is measured. Landing, base and verify gates take the run's next free gate slot before ticket gates. Tickets waiting for a gate keep their containers, up to <code>maxGates</code> on the machine. <code>sandcastle size</code> counts those when it recommends pool limits from measured memory, and doctor warns when the limits exceed the VM.</li>
               <li><b>Waits out a busy machine.</b> Gates hold while the machine's CPU pressure is high from other work, for up to 30 minutes a run. A test that timed out under that load gets another gate run, not a repair pass, and the closing summary says when load slowed the gates.</li>
               <li><b>A pause keeps the work.</b> Passes in flight finish and green branches still land. Parked sandboxes close, slots go back to other runs and the machine can sleep until you resume.</li>
               <li><b>Detached.</b> A run started by your agent outlives the session that started it; <code>sandcastle wait</code> and <code>sandcastle stop</code> find it again.</li>
@@ -637,7 +637,8 @@
           <div class="bound">
             <h3>Into the sandbox</h3>
             <ul>
-              <li><b>A token that cannot push.</b> Only a fine-grained GitHub token for issues goes in, and <code>sandcastle doctor --verify</code> checks it cannot push. An empty value is refused, so a host API key cannot leak in.</li>
+              <li><b>A token that cannot push.</b> Only a fine-grained GitHub token for issues goes in. Every run refuses a token that can push; <code>sandcastle doctor --verify</code> makes the same check. An empty value is refused, so a host API key cannot leak in.</li>
+              <li><b>Gates get only the keys you name.</b> A sandbox that runs your gates or setup gets only the keys your project config lists, never the agents' tokens.</li>
               <li><b>Sandbox agents cannot add worktrees.</b> Claude Code's worktree tools are denied in sandboxes, and the git guard refuses <code>git worktree add</code> in the shared <code>.git</code>.</li>
               <li><b>Tickets grant no permissions.</b> A ticket that asks an agent to touch <code>.git/</code>, credentials or a push is not the work, and the guards below hold if an agent tries anyway.</li>
             </ul>
@@ -646,14 +647,14 @@
             <h3>Before a merge</h3>
             <ul>
               <li><b>Review, then your gates.</b> A second agent reviews every branch against its ticket and fixes what it finds. Then the orchestrator, never the agent, runs your lint, tests and build. Only a green branch merges, and the merged branch is gated again.</li>
-              <li><b>Risky changes wait.</b> A green branch that changes hooks, CI, agent settings, package-manager config, install scripts or a path you protect is labelled <code>ready-for-human</code> and left for you. So is one that adds a file over 50 MB, a repair whose review failed, and a conflict resolution that drops lines git had merged.</li>
+              <li><b>Risky changes wait.</b> A green branch that changes hooks, CI, agent settings, package-manager or editor config, install scripts, a root dotfile the kit does not recognise or a path you protect is labelled <code>ready-for-human</code> and left for you. So is one that adds a file over 50 MB, a repair whose review failed, and a conflict resolution that drops lines git had merged.</li>
             </ul>
           </div>
           <div class="bound">
             <h3>On your machine</h3>
             <ul>
               <li><b>Nothing is pushed.</b> Green branches merge into your local base branch. The kit never pushes or deploys; on GitHub it labels and comments on issues, closes completed ones and files agents' follow-ups for triage.</li>
-              <li><b><code>.git</code> is fingerprinted.</b> If a sandbox changes <code>.git/config</code>, <code>HEAD</code>, <code>info/</code> or hooks, or moves your base branch, the run stops before your machine runs another git command there. The stop names each changed <code>.git/config</code> key. At the next start, the kit compares the git settings that can run programs, the hooks and <code>.git/modules</code> with the state the last run left.</li>
+              <li><b><code>.git</code> is fingerprinted.</b> If a sandbox changes <code>.git/config</code>, <code>HEAD</code>, <code>info/</code> or hooks, changes which objects your git reads, or moves your base branch, the run stops before your machine runs another git command there. The stop names each changed <code>.git/config</code> key. At the next start, the kit compares the git settings that can run programs, the hooks and <code>.git/modules</code> with the state the last run left.</li>
               <li><b>Host hooks stay off.</b> During a run the kit's own git calls on your machine ignore hooks, so a branch that adds one cannot run it as it lands.</li>
             </ul>
           </div>
