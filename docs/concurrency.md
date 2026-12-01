@@ -135,8 +135,9 @@ live, and recommends the limits above, naming the figure that set each.
 A gate runs inside a sandbox, so the gates' sandboxes are priced at a **gate figure** and the rest
 at an **agent baseline**, what a sandbox needs between gates.
 Let `Gm` be the higher of the two figures.
-With `g` gates, the sandboxes memory allows are `floor((VM memory - 2 GiB - g x Gm) / the agent baseline)`,
-at least 1 and at most the smaller of 12 and the VM's CPUs.
+With `g` gates, the sandboxes memory allows are
+`floor((VM memory - 2 GiB - g x Gm) / the agent baseline)`, at least 1 and at most the smaller of 12
+and the VM's CPUs.
 `g` runs from 1 up to the smaller of `floor(VM CPUs / 6)` and what memory fits
 (`floor((VM memory - 2 GiB - the agent baseline) / Gm)`), and `size` takes the `g` that leaves the most
 sandboxes: on a tie the larger one, so a VM capped by the ceiling of 12 still gets more gates where they
@@ -251,9 +252,9 @@ A VM whose memory less the headroom is under one gate container plus one agent s
 fits no gate; the pool keeps 1 and 1.
 When the gate figure is `anonMib`, the agent baseline is not the cache-inclusive `agentMib` and the
 effective limits, priced the same way (`maxGates` containers at the higher of the gate figure and the
-agent baseline, `maxSandboxes` at the agent baseline), need more than the VM's memory less the headroom, doctor and
-the run's start line warn, naming both numbers and the `config.json` key (or the `SANDCASTLE_MAX_*`
-variable that overrides it).
+agent baseline, `maxSandboxes` at the agent baseline), need more than the VM's memory less the
+headroom, doctor and the run's start line warn, naming both numbers and the `config.json` key (or
+the `SANDCASTLE_MAX_*` variable that overrides it).
 From `memory.peak` alone (the gate's or the agent baseline's) or the assumed figures nothing is
 warned (a pool it priced past the VM ran clean: page cache is reclaimed), and doctor keeps its
 `info` pointer.

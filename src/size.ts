@@ -572,8 +572,8 @@ export const poolWarnings = (readers: Readers, env: Record<string, string | unde
     { pool: "gates", name: "maxGates", variable: "SANDCASTLE_MAX_GATES", c: gates },
   ] as const;
   const above = limits.filter((l) => l.c.value > rec[l.pool]);
-  // Neither above its recommendation and still too much (a VM under one gate figure, a baseline heavier than
-  // the gate): setting a limit to the value it already has would be advice the person cannot act on.
+  // Neither above its recommendation and still too much (a VM under one gate container and one agent sandbox):
+  // setting a limit to the value it already has would be advice the person cannot act on.
   const set = above.length
     ? above.map((l) => (l.c.source.startsWith("environment") ? `change or unset ${l.variable}` : `set "${l.name}": ${rec[l.pool]} in ${join(USER_CONFIG, "config.json")}`)).join(" and ")
     : `neither limit is above it, so ${sandboxes.value > 1 ? "lower maxSandboxes further or " : ""}give the VM more memory`;

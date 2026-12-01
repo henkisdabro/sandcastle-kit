@@ -2552,6 +2552,8 @@ A gate takes a machine-wide gates slot, so however the containers split between 
 uncounted (`uncountSlot`), no more than `maxGates` of the `maxSandboxes + maxGates` run a gate at
 once: the pool is priced as `maxGates` containers at `Gm = max(gate, baseline)` plus `maxSandboxes`
 at the baseline (a gate counted twice was #1002's pricing, #1029).
+The mid-run base check's extra sandbox is not priced (see the gates-slot paragraph above), so this
+bounds the pool, not the VM.
 With `usable` the VM's memory less `HEADROOM_GIB`, `byMemory(g) = max(0, floor((usable - g x Gm) /
 baseline))` and `sandboxes(g) = max(1, min(MAX_SANDBOXES, cpus, byMemory(g)))`.
 `recommend` picks `g` in `1 .. gMax` for the most sandboxes, ties to the larger `g` (a VM capped by
@@ -2586,9 +2588,10 @@ older line too) counts as a gate peak only. `poolWarnings` (doctor's `warn`, and
 run's start line, both through `poolWarningsNow`) prices the effective limits the same way
 (`maxGates x Gm + maxSandboxes x baseline`, the limits as set and not `min`ed: an uncounted container
 runs a gate too, so `maxGates` gates can run beside fewer counted sandboxes) and warns when they need
-more than `usable`, only when the gate figure came from `anonMib` and the agent baseline is not `agentMib` (a
-baseline with no `agentAnonMib` stays priced from `memory.peak`, which `size` says includes page
-cache and may sit above the gate figure, as agents run the project's tests themselves):
+more than `usable` (the unpriced base-check sandbox aside), only when the gate figure came from
+`anonMib` and the agent baseline is not `agentMib` (a baseline with no `agentAnonMib` stays priced
+from `memory.peak`, which `size` says includes page cache and may sit above the gate figure, as
+agents run the project's tests themselves):
 `memory.peak` counts page cache, and a pool it priced past the VM ran clean, so from it or the
 assumed figures doctor keeps its info pointer (`sizePointer`) and the start prints nothing.
 **Memory pressure** rides the same loop (`sampling` in `src/peaks.ts`): `readPressure` reads the

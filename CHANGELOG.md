@@ -53,11 +53,11 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   `/sandcastle update` looks for them. Hooks, CI, `.sandcastle/`, Claude Code's settings and hooks,
   `.envrc`, mise's config and `.tool-versions` stay held whatever it says.
 
-- **`sandcastle size` may now recommend smaller limits on the same VM.** The sandboxes of tickets
-  that only wait for a gates slot live outside `maxSandboxes`, at most `maxGates` of them on the
-  machine, and are now priced: the pool is `maxSandboxes + maxGates` containers. If you set
-  `maxSandboxes` or `maxGates` by hand, run `sandcastle size` again and compare; doctor warns when
-  your limits no longer fit the VM (#1002).
+- **`sandcastle size` may now recommend more sandboxes and fewer gates on the same VM.** The pool
+  is now priced as `maxSandboxes + maxGates` containers, at most `maxGates` of them running a gate
+  at once, and the recommendation takes the gate count that leaves the most sandboxes. Against
+  v0.26.0 it can raise `maxSandboxes` and lower `maxGates`: run `sandcastle size` again and copy in
+  the new numbers. Doctor warns when your limits no longer fit the VM (#1002, #1029).
 
 ### Added
 
@@ -69,11 +69,15 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 ### Changed
 
 - **`sandcastle size`, doctor's pool warning and the start-line warning price `maxSandboxes +
-  maxGates` containers**: `maxGates` more at the gate figure for the tickets waiting for a gates
-  slot outside the count, so the recommended limits are smaller on the same VM (#1002).
+  maxGates` containers**, counting the tickets waiting for a gates slot outside `maxSandboxes`:
+  `maxGates` of them at the gate figure and the rest at the agent baseline, since at most
+  `maxGates` containers run a gate at once (#1002, #1029).
 
 ### Fixed
 
+- **`sandcastle size` and doctor price a gate once**, as at most `maxGates` containers running a
+  gate at once, and pick the gate count that leaves the most sandboxes, so a tight VM gets one gate
+  instead of losing agent sandboxes (#1029).
 - **Containers of tickets that only wait for a gates slot are capped at `maxGates` across the whole
   machine, not per run**, so several live runs can no longer hold more containers than the pool was
   sized for. A ticket past the cap keeps its counted slot while it waits, and still reaches its
