@@ -576,7 +576,7 @@ export const poolWarnings = (readers: Readers, env: Record<string, string | unde
   // setting a limit to the value it already has would be advice the person cannot act on.
   const set = above.length
     ? above.map((l) => (l.c.source.startsWith("environment") ? `change or unset ${l.variable}` : `set "${l.name}": ${rec[l.pool]} in ${join(USER_CONFIG, "config.json")}`)).join(" and ")
-    : `neither limit is above it, so ${sandboxes.value > 1 ? "lower maxSandboxes further or " : ""}give the VM more memory`;
+    : `neither limit is above it, so give the VM more memory`;
   const priced = `${gates.value} running a gate x ${gib2(gatePriced)} GiB + ${sandboxes.value} x ${gib2(rec.baselineGib)} GiB`;
   return [
     `maxSandboxes ${sandboxes.value} (${sandboxes.source}) with maxGates ${gates.value} (${gates.source}) needs about ${gib2(need)} GiB (${priced}), above the ${gib2(Math.max(0, usable))} GiB this VM has after ${HEADROOM_GIB} GiB headroom; \`sandcastle size\` recommends maxSandboxes ${rec.sandboxes} and maxGates ${rec.gates} from the measured anonymous memory: ${set}. More at once than the VM fits risks out-of-memory faults and slow gates.`,
