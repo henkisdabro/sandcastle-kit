@@ -19,7 +19,7 @@ import { withSlot } from "./pool.ts";
 import { recordPeak } from "./peaks.ts";
 import { mergeTree, mergeTreeSupported, noteMissingObjects } from "./resolution.ts";
 import { gatesLog, markLog, readHeads } from "./run.ts";
-import { AGENT_COMMITTER, errorLine, forgetFork, limitMemory, ownCommits, sandboxConfig, sh } from "./sandbox.ts";
+import { AGENT_COMMITTER, errorLine, forgetFork, ownCommits, sandboxConfig, sh } from "./sandbox.ts";
 import type { Tracker } from "./tracker.ts";
 import { execGate, lockWorktree, unlockWorktree } from "./worktree-lock.ts";
 
@@ -263,7 +263,7 @@ export const landInSandbox = async (
 export const sandboxOpener =
   (project: Project, image: string, planFile: string, exclusive?: Exclusive): Opener =>
   async (branch) => {
-    const s = await openOrAbandon(project, branch, () => createSandbox({ branch, baseBranch: project.baseBranch, ...sandboxConfig(project, image, planFile, "gate") }).then((s) => limitMemory(s, project.memory)), exclusive);
+    const s = await openOrAbandon(project, branch, () => createSandbox({ branch, baseBranch: project.baseBranch, ...sandboxConfig(project, image, planFile, "gate") }), exclusive);
     lockWorktree(s.worktreePath);
     return {
       worktreePath: s.worktreePath,
