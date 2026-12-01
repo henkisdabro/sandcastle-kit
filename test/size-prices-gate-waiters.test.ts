@@ -121,7 +121,7 @@ test("the high-memory advice prices HEADROOM + gates x the higher figure + sandb
   assert.match(out, /About 13\.6 GiB covers 10 sandboxes and 1 running a gate\./);
 });
 
-test("the pool warning on 9.8 GiB: 6 sandboxes and 2 gates need 10.79 GiB, 5 and 1 need 7.16 GiB", () => {
+test("the pool warning on 9.8 GiB: 6 sandboxes and 2 gates need 10.79 GiB, 5 and 1 need 7.15 GiB", () => {
   // usable 7.8 GiB. 2 x 2.75 + 6 x 0.88086 = 5.5 + 5.285 = 10.79 GiB. 1 x 2.75 + 5 x 0.88086 = 2.75 + 4.404 = 7.15 GiB fits.
   const [warning] = poolWarnings(vm(9.8), {}, { maxSandboxes: 6, maxGates: 2 });
   assert.match(warning ?? "", /^maxSandboxes 6 \(config\.json\) with maxGates 2 \(config\.json\) needs about 10\.79 GiB \(2 running a gate x 2\.75 GiB \+ 6 x 0\.88 GiB\), above the 7\.8 GiB/);

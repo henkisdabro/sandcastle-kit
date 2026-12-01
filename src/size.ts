@@ -323,7 +323,7 @@ export type Recommendation = {
   gatesBy: string;
   /** Memory alone allows this many sandboxes beside the chosen gates (the CPUs and the ceiling may lower the limit); 0 when it fits no gate container and one agent sandbox. */
   byMemory: number;
-  /** What one sandbox running a gate is priced at, in GiB, the margin included. */
+  /** The gate figure, in GiB, the margin included; a container running a gate is priced at the higher of it and `baselineGib`. */
   gateGib: number;
   /** What one sandbox between gates is priced at, in GiB, the margin included. */
   baselineGib: number;
