@@ -2420,7 +2420,11 @@ take its numbered slot.
 `readPool` counts it apart by its `-waiting-` (`pool.sandboxes.outside`, drawn `+N for gates`) - so
 other runs and the views see every live sandbox, and `usage()` can read `sandboxes 3/2` with two waiters:
 never more than `maxGates` on the machine, however many runs are live, which `sandcastle size` prices
-(`maxSandboxes + maxGates` containers). A ticket stays on its place through its gates.
+(`maxSandboxes + maxGates` containers, at most `maxGates` of them running a gate: a gate takes a gates
+slot, so the rest are between gates).
+The mid-run base check's extra sandbox (`gateBase(..., ownSlot=false)`, `withExtraSlot("sandboxes")`)
+opens a container beside the ticket's own and is not priced, so the bound is the pool's, not a hard
+one for the VM. A ticket stays on its place through its gates.
 `test/gate-wait-frees-sandbox.test.ts`, `test/pool-gate-wait-cap.test.ts`.
 
 **A wait that holds a slot.**
@@ -2541,16 +2545,24 @@ phase runs - an older line may hold the sandbox at rest, about 1 MiB, with nothi
 and its `peakMib` still counts), and any figure under `MIN_MEASURED_MIB` (256 MiB, the same sandbox
 at rest: it is not measured, so a gate with no anon figure is priced from `peakMib`, and a project
 whose `peakMib` is under it is not measured at all). `recommend(memory, cpus, peaks, now)` prices
-them, each plus 10% (`MARGIN`): a gate runs inside a sandbox, so `g` sandboxes are priced at the
-gate figure (`anonMib` when any run recorded it, else `peakMib`) and the rest at the agent baseline
-(`agentAnonMib` when the gate figure is anon and a run recorded it, else `agentMib`, else the gate
-figure); `g` more containers, the ones waiting for a gates slot outside the count (`uncountSlot`,
-at most `maxGates` on the machine), are priced at the gate figure too.
-With `usable` the VM's memory less `HEADROOM_GIB`,
-`g = max(1, min(floor(cpus / CPUS_PER_GATE), floor(usable / (2 x gate))))`, sandboxes are
-`g + floor((usable - 2g x gate) / baseline)` clamped to 1 .. min(`MAX_SANDBOXES`, cpus), and gates
-`min(g, sandboxes)`; a VM whose `usable` is under two gate figures fits no gate sandbox, so its
-`byMemory` is 0 (never negative) and the output says it cannot fit one gate sandbox, while the pool
+them, each plus 10% (`MARGIN`): the gate figure is `anonMib` when any run recorded it, else
+`peakMib`, and the agent baseline `agentAnonMib` when the gate figure is anon and a run recorded it,
+else `agentMib`, else the gate figure.
+A gate takes a machine-wide gates slot, so however the containers split between counted and
+uncounted (`uncountSlot`), no more than `maxGates` of the `maxSandboxes + maxGates` run a gate at
+once: the pool is priced as `maxGates` containers at `Gm = max(gate, baseline)` plus `maxSandboxes`
+at the baseline (a gate counted twice was #1002's pricing, #1029).
+The mid-run base check's extra sandbox is not priced (see the gates-slot paragraph above), so this
+bounds the pool, not the VM.
+With `usable` the VM's memory less `HEADROOM_GIB`, `byMemory(g) = max(0, floor((usable - g x Gm) /
+baseline))` and `sandboxes(g) = max(1, min(MAX_SANDBOXES, cpus, byMemory(g)))`.
+`recommend` picks `g` in `1 .. gMax` for the most sandboxes, ties to the larger `g` (a VM capped by
+the ceiling still gets more gates where they cost no sandbox), with
+`gMax = max(1, min(floor(cpus / CPUS_PER_GATE), floor((usable - baseline) / Gm)))`; the memory term
+keeps the `max(1, ...)` clamp from making false ties.
+A tight VM gets one gate and queues gates rather than losing agent sandboxes. Gates are
+`min(g, sandboxes)`; a VM whose `usable` is under `Gm + baseline` (one gate container and one agent
+sandbox) fits no gate, so its `byMemory` is 0 (never negative) and the output says so, while the pool
 keeps its least of 1 and 1; with nothing measured both figures are `PER_SANDBOX_GIB`, which the
 output says.
 Shares divide whatever limit is set. `memory.peak` includes page cache, so `memory.stat`'s `anon`
@@ -2574,10 +2586,12 @@ sets `agentMib`.
 Base, verify and landing sandboxes never set the agent fields, so a line without `agentMib` (every
 older line too) counts as a gate peak only. `poolWarnings` (doctor's `warn`, and `warning:` on a
 run's start line, both through `poolWarningsNow`) prices the effective limits the same way
-(`min(maxGates, maxSandboxes)` gates, `maxGates` more containers at the gate figure for the ones waiting for a gates slot outside the count, the rest at the baseline) and warns when they need more than
-`usable`, only when the gate figure came from `anonMib` and the agent baseline is not `agentMib` (a
-baseline with no `agentAnonMib` stays priced from `memory.peak`, which `size` says includes page
-cache and may sit above the gate figure, as agents run the project's tests themselves):
+(`maxGates x Gm + maxSandboxes x baseline`, the limits as set and not `min`ed: an uncounted container
+runs a gate too, so `maxGates` gates can run beside fewer counted sandboxes) and warns when they need
+more than `usable` (the unpriced base-check sandbox aside), only when the gate figure came from
+`anonMib` and the agent baseline is not `agentMib` (a baseline with no `agentAnonMib` stays priced
+from `memory.peak`, which `size` says includes page cache and may sit above the gate figure, as
+agents run the project's tests themselves):
 `memory.peak` counts page cache, and a pool it priced past the VM ran clean, so from it or the
 assumed figures doctor keeps its info pointer (`sizePointer`) and the start prints nothing.
 **Memory pressure** rides the same loop (`sampling` in `src/peaks.ts`): `readPressure` reads the

@@ -105,7 +105,7 @@ test("recommend: no data keeps the assumed figure", () => {
   const rec = recommend(8 * GIB, 8, [], NOW);
   assert.equal(rec.measured, undefined);
   assert.deepEqual([rec.gateGib, rec.baselineGib], [1.5, 1.5]);
-  assert.equal(rec.sandboxes, 3, "floor(6 / 1.5) = 4 containers, one of them waiting for a gates slot outside the count");
+  assert.equal(rec.sandboxes, 3, "floor(6 / 1.5) = 4 containers, one of them the gate's: 3 sandboxes beside the 1 gate");
   assert.equal(measuredPeak([], NOW), undefined);
 });
 
@@ -114,10 +114,12 @@ test("recommend: one project's highest peak plus 10%", () => {
   const m = measuredPeak(peaks, NOW)!;
   assert.deepEqual(m, { peakMib: 1400, project: "a", runs: 3, figures: { peak: { mib: 1400, samples: 30, highest: 1400 } } });
   const rec = recommend(10 * GIB, 16, peaks, NOW);
-  // floor((10 - 2) / (1540 / 1024)) = floor(5.32) = 5 containers, 2 of them the gate-waiting ones beside the 2 gates (16 CPUs): 3
-  assert.equal(rec.byMemory, 3);
-  assert.equal(rec.sandboxes, 3);
-  assert.match(rec.sandboxesBy, /^memory: floor\(\(10 GiB - 2 GiB\) \/ 1\.5 GiB\) - 2 gate-waiting = 3/);
+  // One figure for all, 1540 MiB = 1.504 GiB; 8 GiB usable. 1 gate: floor((8 - 1.504) / 1.504) = floor(4.32) = 4 sandboxes beside it;
+  // 2 gates (16 CPUs allow 2): floor((8 - 3.008) / 1.504) = floor(3.32) = 3. The split with the most sandboxes: 4 and 1.
+  assert.equal(rec.byMemory, 4);
+  assert.equal(rec.sandboxes, 4);
+  assert.equal(rec.gates, 1);
+  assert.match(rec.sandboxesBy, /^memory: floor\(\(10 GiB - 2 GiB\) \/ 1\.5 GiB\) - 1 gate = 4/);
 });
 
 test("recommend: a project with no measured run in 30 days is ignored", () => {
@@ -180,7 +182,7 @@ test("size with measured peaks prints the measured line and sizes by it", () => 
   assert.match(out, /Assumed, not measured: 2 GiB headroom, 6 CPUs per gate/);
   assert.match(out, /^This project \(b\): 0\.29 GiB `memory\.peak`, from 10 samples of its last 1 measured run\.$/m, "the project it runs in shows its own figure beside the one that set the pool");
   assert.ok(!out.includes("no run has been sampled yet"));
-  assert.match(out, /maxSandboxes: 5 {2}\(memory: floor\(\(12 GiB - 2 GiB\) \/ 1\.5 GiB\) - 1 gate-waiting = 5; CPUs allow 8\)/);
+  assert.match(out, /maxSandboxes: 5 {2}\(memory: floor\(\(12 GiB - 2 GiB\) \/ 1\.5 GiB\) - 1 gate = 5; CPUs allow 8\)/);
   const mine = sizeLines(reading({ peaks: () => peaks, now: () => NOW, projectId: () => "a" }), {}, {}).join("\n");
   assert.match(mine, /runs of this project, the heaviest/);
 });

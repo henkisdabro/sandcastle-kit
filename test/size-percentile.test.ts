@@ -81,7 +81,7 @@ test("a sandbox at rest is not a sample", () => {
 });
 
 test("the pool warning is not set by the outlier: a pool the usual samples fit does not warn", () => {
-  // 14 GiB - 2 GiB = 12 GiB usable. 2 gates and their 2 waiting containers at 2.75 GiB = 11 GiB fit; at the outlier's 5.61 GiB it would need 22.4 GiB.
+  // 14 GiB - 2 GiB = 12 GiB usable. 2 gates running and 2 sandboxes, all at 2.75 GiB = 4 x 2.75 = 11 GiB fit; at the outlier's 5.61 GiB it would need 22.4 GiB.
   const peaks = samples(34, 5222);
   assert.deepEqual(poolWarnings(reading(peaks), {}, { maxSandboxes: 2, maxGates: 2 }), []);
   // Ten samples with the outlier among them, priced at the 90th, do not warn either.
