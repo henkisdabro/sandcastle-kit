@@ -1693,8 +1693,8 @@ any already set: the host's pairs never reach a container, and a commit or merge
 otherwise start `git maintenance run --auto` and a detached `git gc --auto` repack and prune in the
 `.git` every sandbox shares, in a container that may be stopped before it ends; in the environment
 and not the image, so no rebuild, `test/sandbox-git-maintenance-off.test.ts`), command-running
-config pinned, `.git` fingerprint (`commondir`, checked first, config, the main worktree's `config.worktree`, HEAD, info, hooks,
-replace refs, `shallow`, `objects/info/alternates`;
+config pinned, `.git` fingerprint (`commondir`, checked first, config, the main worktree's
+`config.worktree`, HEAD, info, hooks, replace refs, `shallow`, `objects/info/alternates`;
 `info/refs` and `info/exclude` are left out: the first is a dumb-transport index `git repack`
 rewrites, the second holds ignore patterns only, runs nothing and is written by the operator's own
 tools mid-run (Claude Code's runtime block), while `info/attributes`, `grafts`, `sparse-checkout`
