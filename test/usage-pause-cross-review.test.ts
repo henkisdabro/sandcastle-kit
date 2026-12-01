@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { feedReport } from "./fake-report.ts";
 import type { PlanUsage } from "../mod/hooks/run-record.ts";
 import { quietly } from "./quiet.ts";
 
@@ -84,7 +85,7 @@ const fixture = (usage: PlanUsage[], threshold: number | undefined) => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const name = opts.name ?? "";
         passes.push(name);
         const before = git(path, "rev-parse", "HEAD");
@@ -94,6 +95,7 @@ const fixture = (usage: PlanUsage[], threshold: number | undefined) => {
           git(path, "commit", "-q", "-m", "change seven.txt");
         }
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
+        feedReport(opts.agent);
         return { iterations: [], stdout: "", commits };
       },
       close: async () => {

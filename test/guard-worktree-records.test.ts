@@ -18,6 +18,7 @@ import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, 
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, relative } from "node:path";
 import { after, test } from "node:test";
+import { feedReport } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
@@ -296,13 +297,14 @@ const harness = (o: { act?: (root: string, wt: string) => void; earlier?: (root:
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const before = git(path, "rev-parse", "HEAD");
         if ((opts.name ?? "").startsWith("impl")) {
           commit(path, "seven.txt", "seven\n");
           o.act?.(root, path);
         }
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
+        feedReport(opts.agent);
         return { iterations: [], stdout: "", commits };
       },
       close: async () => {

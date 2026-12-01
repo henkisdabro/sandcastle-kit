@@ -1,5 +1,5 @@
 // A partly-done ticket whose remainder only a person can do is not re-run by a drain: the agent's
-// explicit `<unmet who="person">` marker says so, and a note written without it is read by its words
+// explicit `who: "person"` on an `unmet` item says so, and a note written without it is read by its words
 // ("needs a deploy", "access I don't have", a file "agents may not edit"). A plain unfinished
 // criterion stays re-runnable. No repo, Docker, model or network.
 //
@@ -10,13 +10,17 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { emptyReport } from "./fake-report.ts";
 
 // Importing burndown.ts must not read the real user config or take real cache slots.
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { unmetOf } = await import("../src/burndown.ts");
+const { saidOf } = await import("../src/burndown.ts");
 const { needsDecision, partialRerunnable, remainderNote } = await import("../src/autonomy.ts");
 type Facts = import("../src/report.ts").Facts;
+
+/** What a pass whose report has this `unmet` item gave (`saidOf`). */
+const unmetOf = (text: string, who: "agent" | "person" = "agent") => saidOf([emptyReport({ unmet: { assessed: true, items: [{ who, text }] } })]).unmet;
 
 const PERSON_PHRASES = [
   "the change needs a deploy before the last criterion can be checked",
@@ -42,30 +46,32 @@ test("a plain unfinished criterion stays re-runnable", () => {
   for (const phrase of ROUTINE) assert.equal(needsDecision(phrase), false, phrase);
 });
 
-test('<unmet who="person"> marks the remainder a person\'s whatever its words say', () => {
-  const said = unmetOf('Done but one thing.\n\n<unmet who="person">the export module does not use the new rule yet</unmet>\n');
+test('`who: "person"` marks the remainder a person\'s whatever its words say', () => {
+  const said = unmetOf("the export module does not use the new rule yet", "person");
   assert.equal(said, "needs a person: the export module does not use the new rule yet");
   assert.equal(needsDecision(said!), true);
-  assert.equal(unmetOf("<unmet who='person'>the retry path is not covered</unmet>"), "needs a person: the retry path is not covered");
-  assert.equal(unmetOf('<unmet who="PERSON" >the retry path is not covered</unmet>'), "needs a person: the retry path is not covered");
+  // One item with `who: "person"` among several marks the whole note.
+  const mixed = saidOf([emptyReport({ unmet: { assessed: true, items: [{ who: "agent", text: "the retry path is not covered" }, { who: "person", text: "the deploy is not done" }] } })]).unmet;
+  assert.equal(mixed, "needs a person: the retry path is not covered; the deploy is not done");
 });
 
-test("an <unmet> line without the marker, or with another one, is read as before", () => {
-  assert.equal(unmetOf("<unmet>the retry path is not covered</unmet>"), "the retry path is not covered");
-  assert.equal(unmetOf('<unmet who="agent">the retry path is not covered</unmet>'), "the retry path is not covered");
-  assert.equal(needsDecision(unmetOf('<unmet who="agent">the retry path is not covered</unmet>')!), false);
+test('an item with `who: "agent"` is read as before', () => {
+  assert.equal(unmetOf("the retry path is not covered"), "the retry path is not covered");
+  assert.equal(needsDecision(unmetOf("the retry path is not covered", "agent")!), false);
 });
 
-test("the echoed placeholder and a marked tag in prose are not an <unmet> line", () => {
-  assert.equal(unmetOf('<unmet who="person">...</unmet>'), undefined);
-  assert.equal(unmetOf('I could write `<unmet who="person">x</unmet>` here, but every criterion is met.'), undefined);
-  assert.equal(unmetOf('```\n<unmet who="person">x</unmet>\n```\nAll met.'), undefined);
+test("the echoed placeholder, an unassessed report and the earlier report's items are no unmet criterion", () => {
+  assert.equal(unmetOf("...", "person"), undefined);
+  assert.equal(saidOf([emptyReport({ unmet: { assessed: false, items: [] } })]).unmet, undefined);
+  // The last report's alone: the last iteration may have finished what an earlier one left.
+  assert.equal(saidOf([emptyReport({ unmet: { assessed: true, items: [{ who: "agent", text: "x" }] } }), emptyReport()]).unmet, undefined);
+  assert.equal(saidOf([]).unmet, undefined);
 });
 
 test("a marked line is not re-run by the autonomy loop, a plain one is", () => {
   const facts = (unmet: string) =>
     ({ partial: ["1"], tickets: { "1": { state: "merged", unmet } } }) as unknown as Facts;
-  assert.deepEqual(partialRerunnable(facts(unmetOf('<unmet who="person">the retry path is not covered</unmet>')!)), []);
-  assert.deepEqual(partialRerunnable(facts(unmetOf("<unmet>the retry path is not covered</unmet>")!)), ["1"]);
+  assert.deepEqual(partialRerunnable(facts(unmetOf("the retry path is not covered", "person")!)), []);
+  assert.deepEqual(partialRerunnable(facts(unmetOf("the retry path is not covered")!)), ["1"]);
   assert.match(remainderNote("needs a person: x"), /needs a person.*hold label/);
 });

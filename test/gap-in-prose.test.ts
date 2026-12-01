@@ -1,7 +1,7 @@
 // A reviewer that names a known gap in prose - "left alone", "remains", "a gap", "not fixed" - and files it as
-// neither a `<followup>` nor an `<unmet>` line loses it: nobody reads the message. The pipeline reads each
+// neither a `followups` nor an `unmet` item of its report loses it: nobody reads the message. The pipeline reads each
 // review's final message for such a sentence, the run record keeps it as the ticket's `gap`, and the closing
-// summary lists the ticket under Needs you with the sentence. A message with either tag, or whose words say
+// summary lists the ticket under Needs you with the sentence. A report with either item, or a message whose words say
 // nothing is left ("nothing remains"), flags nothing. A temp repo, scripted agent passes and run records; no
 // Docker, model or network.
 //
@@ -13,6 +13,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer, reporting } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -53,7 +54,7 @@ const repo = () => {
 };
 
 /** One ticket's pipeline over a temp repo, its agent passes answering with `say[kind]`, every gate green. */
-const pipelineSaying = async (id: string, say: Record<string, string>) => {
+const pipelineSaying = async (id: string, say: Record<string, Answer>) => {
   const root = repo();
   const prompts = Object.fromEntries(
     ["implement", "review", "repair", "rereview", "remerge", "resolve"].map((kind) => {
@@ -71,12 +72,12 @@ const pipelineSaying = async (id: string, say: Record<string, string>) => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const kind = (opts.name ?? "").split("-")[0];
         const before = git(path, "rev-parse", "HEAD");
         if (kind === "impl") commit(path, "work.txt", "work\n");
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
-        return { iterations: [], stdout: say[kind] ?? "", commits };
+        return { iterations: [], stdout: answer(opts.agent, say[kind]), commits };
       },
       close: async () => {
         git(root, "worktree", "remove", "--force", path);
@@ -118,7 +119,9 @@ const pipelineSaying = async (id: string, say: Record<string, string>) => {
 };
 
 
-const gapOfReview = async (review: string) => (await pipelineSaying("7", { impl: "Done.\n", review })).result.gap;
+/** The gap of a review whose message is `review` and whose report is the valid empty one with `report`'s fields replaced. */
+const gapOfReview = async (review: string, report: Partial<import("../src/agents.ts").Report> = {}) =>
+  (await pipelineSaying("7", { impl: "Done.\n", review: reporting(report, review) })).result.gap;
 
 test("a review that leaves a known gap in prose and files none gives the pipeline's result the sentence", async () => {
   const said = await pipelineSaying("7", {
@@ -137,8 +140,8 @@ test("a review whose message wraps the sentence over lines still gives it whole"
 
 test("a review that files its gap as a followup or an unmet line gives no gap", async () => {
   const prose = "One gap remains: the link step reads the old name.\n";
-  assert.equal(await gapOfReview(`${prose}<followup>link step reads the old name - src/links.ts:12</followup>\n`), undefined);
-  assert.equal(await gapOfReview(`${prose}<unmet>the link step still reads the old name</unmet>\n`), undefined);
+  assert.equal(await gapOfReview(prose, { followups: ["link step reads the old name - src/links.ts:12"] }), undefined);
+  assert.equal(await gapOfReview(prose, { unmet: { assessed: true, items: [{ who: "agent", text: "the link step still reads the old name" }] } }), undefined);
 });
 
 test("a review that says nothing is left, or only mentions a tag, flags no gap", async () => {

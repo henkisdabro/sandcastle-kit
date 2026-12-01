@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { feedReport } from "./fake-report.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
@@ -111,11 +112,12 @@ test("a ticket that waited for another's fix books the wait apart from its worki
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const before = git(path, "rev-parse", "HEAD");
         const [kind, id] = (opts.name ?? "").split("-");
         if (kind === "impl" || kind === "repair") commit(path, `src/${kind}-${id}.ts`, `${id}\n`);
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
+        feedReport(opts.agent);
         return { iterations: [], stdout: "", commits };
       },
       close: async () => {

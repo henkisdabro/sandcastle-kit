@@ -25,7 +25,7 @@ test("the implementer tests at the seam, reproduces a bug first, and runs its co
 test("the implementer files what it leaves outside the ticket", () => {
   const p = read("prompts", "implement.md");
   assert.match(p, /A problem, limitation, risk or trade-off you judge outside the ticket\*\* does not stay in the prose of your final message/);
-  assert.match(p, /<followup>title - one line of evidence<\/followup>/);
+  assert.match(p, /`followups` field, one item each,\s+as `title - one line of evidence`/);
 });
 
 test("neither agent stashes in the shared .git, and both are told how to run a test without the change", () => {

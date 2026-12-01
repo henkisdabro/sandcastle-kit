@@ -27,7 +27,7 @@ import { createSandbox, type Sandbox } from "@ai-hero/sandcastle";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { format } from "node:util";
-import { agentFailure, configureAttribution, CROSS_REVIEW, CROSS_REVIEW_MODEL, COMPLETION_TIMEOUT_SECONDS, IMPL_MODEL, MODELS_LINE, passReport, REPORT_SCHEMA, REVIEW_MODEL, crossReview, implAgent, implementNote, type Override, type ReportFacts, resolveAgent, reviewWithFallback, ticketOverride } from "./agents.ts";
+import { agentFailure, configureAttribution, CROSS_REVIEW, CROSS_REVIEW_MODEL, COMPLETION_TIMEOUT_SECONDS, IMPL_MODEL, MODELS_LINE, passReport, REVIEW_MODEL, crossReview, implAgent, implementNote, type Override, type Report, type ReportFacts, resolveAgent, reviewWithFallback, ticketOverride } from "./agents.ts";
 import { red, runApiKeyLine } from "./api-key.ts";
 import { PERSON_MARK } from "./autonomy.ts";
 import { localConfigLine, type Project } from "./config.ts";
@@ -47,7 +47,7 @@ import {
   addTokens, agentLogging, archiveFinishedLogs, assertCleanBase, baseIsTheRunsLine, forgetHead, gatesLog, holdAwake, keepAwake, landOnlyHead, limitResets, logAgentExit, logExpansionFailure, logSaysLimit, markLog, markPass, narrowReviewBase, NO_TOKENS, openStatusPane, preflight, readHeads, recordHead, releaseAwake, reviewedOnlyHead, sayStart,
   createLoadMeter, createTailFilter, namedTicketsFromEnv, recordPreflightFailure, recordRun, renderPrompts, runTokens, type Tokens, carriedKind, isRemainder, tokenLine, priceRun, typicalTimes, typicalGateMs, firstSlotWait, usedArgs, logOwner, implChangelogView, liveTokenWriter, peakContexts, createTokenCount, tokensNoteWords,
 } from "./run.ts";
-import { mergeCheckGap, mergeTree, rebuildOnBase, resetMergeCheckGap, mergeTreeSupported, noteMissingObjects, rewrittenNote, splitStrays, namedStraysView, strayChanges, strayNote, type NamedStray } from "./resolution.ts";
+import { mergeCheckGap, mergeTree, NO_REPORT_NOTE_START, rebuildOnBase, resetMergeCheckGap, mergeTreeSupported, noteMissingObjects, rewrittenNote, splitStrays, namedStraysView, strayChanges, strayNote, type NamedStray } from "./resolution.ts";
 import { kitVersion } from "./upgrading.ts";
 import { resolveVersions, versionsLine } from "./versions.ts";
 import { startClock, type StartClock } from "./start-clock.ts";
@@ -116,19 +116,19 @@ type Outcome = {
   carried?: boolean;
   /** Repaired green, but the review of the repair failed: held, never merged unreviewed. */
   unreviewed?: boolean;
-  /** What a reviewer said no gate exercises (its <ungated> line), for the closing summary. */
+  /** What a reviewer said no gate exercises (its report's `ungated` items), for the closing summary. */
   ungated?: string;
-  /** The `<changelog>` lines of the implementer and reviewers (`changelog: true`), for the closing summary. */
+  /** The `changelog` lines of the implementer's and reviewers' reports (`changelog: true`), for the closing summary. */
   changelog?: string[];
-  /** How many `<changelog>` tags were no changelog line (too long, a list, a commit sha) and were left out: the summary says so. */
+  /** How many `changelog` items were no changelog line (too long, a list, a commit sha) and were left out: the summary says so. */
   changelogDropped?: number;
-  /** An agent answered `<changelog>none</changelog>` and no pass gave a line: the ticket needs no entry (not "no suggested line"). */
+  /** An agent answered with an empty `changelog` (or the item `none`) and no pass gave a line: the ticket needs no entry (not "no suggested line"). */
   changelogNone?: boolean;
-  /** Why each dropped tag was (`changelogScan`), as many as the pass that gave the lines saw; older records have none. */
+  /** Why each dropped item was (`judgeChangelog`), as many as the pass that gave the lines saw; older records have none. */
   changelogDroppedWhy?: string[];
-  /** The acceptance criterion an agent knowingly left undone (its <unmet> line): the branch lands, the ticket stays open. */
+  /** The acceptance criterion an agent knowingly left undone (its report's `unmet` items): the branch lands, the ticket stays open. */
   unmet?: string;
-  /** What a reviewer said in prose about a gap it filed neither as a `<followup>` nor as an `<unmet>` line (`gapOf`), for the closing summary. */
+  /** What a reviewer said in prose about a gap it filed neither as a `followups` nor as an `unmet` item (`gapOf`), for the closing summary. */
   gap?: string;
   /** The cross-review was skipped for Codex's plan limit: the line said, for the closing summary. */
   crossSkipped?: string;
@@ -147,6 +147,26 @@ export const heldResolution = (issue: string, branch: string, heldNote: string, 
   repairs: 0,
   ...carried,
 });
+
+/** Whether a pass's last iteration returned a valid report and, when not, why (`pass`). An agent with no capture counts as no report. */
+export type PassReport = { came: boolean; missing?: string };
+
+/**
+ * The hold for a pass that returned without a valid report (missing, cut off, invalid, retries exhausted): an implement pass
+ * with commits or a Claude review pass. Its unmet criteria are unknown, so it must not land (fail-closed, as ADR 0006 has the
+ * guards); the branch is kept. `undefined` when the report came. A pass that threw never gets here (`pass` throws), and a Codex
+ * cross-review, a repair or a resolve never holds. `handBack` is the agent's `<report>` where the tracker is one agents do not
+ * write to: the ledger drops the comment that would have carried it, so the note does.
+ */
+export const noReportHold = (ref: string, id: string, who: "implementer" | "reviewer", report: PassReport, handBack?: string): { heldNote: string; log: string; note: string } | undefined => {
+  if (report.came) return undefined;
+  const heldNote = `the ${who} ${NO_REPORT_NOTE_START} (${report.missing ?? "no report"})`;
+  return {
+    heldNote,
+    log: `${ref}: ${heldNote} - held for a human.`,
+    note: `Sandcastle held this: ${heldNote}, so its unmet criteria are unknown. Read the branch, then \`sandcastle requeue ${id}\` to run it again.${handBack ? `\n\n${handBack}` : ""}`,
+  };
+};
 
 /**
  * The kept worktree of a pipeline that ended with no commits: the agent finished and its commit
@@ -346,10 +366,8 @@ const passHitLimit = (logging: { type?: string; path?: string } | undefined, fro
   }
 };
 
-// The reviewer's `<ungated>...</ungated>` line: what a person should check because no gate
-// exercises the change. Same rules as `tags()` in the pipeline - the last tag wins, an empty
-// one or the echoed placeholder "..." does not count - and the text is one line, cut to
-// UNGATED_MAX at a word with a closing "…" (the report then points at the review log).
+// A report's `ungated` items: what a person should check because no gate exercises the change. One line,
+// cut to UNGATED_MAX at a word with a closing "…" (the report then points at the review log).
 export const UNGATED_MAX = 2000;
 export const cutAtWord = (text: string, max: number): string => {
   if (text.length <= max) return text;
@@ -379,48 +397,36 @@ export const joinNotes = (items: string[]): string => {
   const single = last.endsWith(".") && !last.endsWith("..");
   return kept.map((k) => k.body).join("; ") + (single ? "." : "");
 };
-// The texts of every `<tag>...</tag>` an agent put on lines of its own, in order. A tag named in
+// The texts of every `<tag>...</tag>` an agent put on lines of its own, in order (only `<stray>`: the hand-back and
+// the repair's verdict have their own readers, and a pass's outcome comes from its report). A tag named in
 // prose - inside inline code, a fenced block or mid-sentence - is the agent explaining, not
 // reporting, and the lazy match would otherwise run from that mention to the next real closing
 // tag and record the prose between. So fenced blocks are blanked first, then the opening tag must
 // start its line and the closing tag end one (the prompts ask for "a line of its own"); the
 // content may still wrap over several lines but never holds another opening tag. A fence never closed blanks nothing: dropping a real
 // tag after a stray one costs more than reading a mention.
-// `attrs`: an opening tag may carry attributes (`<unmet who="person">`), returned beside the text; only a tag
-// asked for with `withAttrs` takes any, so `<changelog x>` stays prose as before.
+// `attrs`: an opening tag may carry attributes (`<stray path="...">`), returned beside the text; only a tag
+// asked for with `withAttrs` takes any.
 const ownLineMatches = (text: string, tag: string, withAttrs = false): { attrs: string; text: string }[] => {
   const unfenced = text.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, "");
-  // A tag quoted in inline code inside the line (``Fixed: `<changelog>none</changelog>` is no line``) is the line's
+  // A tag quoted in inline code inside the line (``Moved `<stray>` handling: ...`` is no tag) is the line's
   // words, not a tag: its brackets are masked while matching, so the line is neither cut there nor refused.
   const masked = unfenced.replace(/`[^`\n]+`/g, (code) => code.replace(/</g, "\uE000").replace(/>/g, "\uE001"));
   const unmask = (t: string) => t.replace(/\uE000/g, "<").replace(/\uE001/g, ">");
   const open = withAttrs ? `<${tag}(?:[ \\t]+([^<>\\n]*?))?[ \\t]*>` : `<${tag}()>`;
   return [...masked.matchAll(new RegExp(`^[ \\t]*${open}((?:(?!<${tag}[ \\t>])[\\s\\S])*?)</${tag}>[ \\t]*$`, "gm"))].map((m) => ({ attrs: unmask(m[1] ?? ""), text: unmask(m[2]) }));
 };
-const ownLineTags = (text: string, tag: string): string[] => ownLineMatches(text, tag).map((m) => m.text);
-// A tag's text, or a report's item, as one line: whitespace folded; empty and the echoed placeholder "..." are no line.
+// A report's item as one line: whitespace folded; empty and the echoed placeholder "..." are no line.
 // Plain text first: the line is stored in the run record and printed in the summary, and an agent can be steered into
 // writing an escape sequence that would reach the user's terminal there.
 const oneLine = (raw: string | undefined): string | undefined => {
   const said = raw === undefined ? undefined : plainText(raw).replace(/\s+/g, " ").trim();
   return said && said !== "..." ? said : undefined;
 };
-const lineOf = (tag: string) => (text: string): string | undefined => {
-  const said = oneLine(ownLineTags(text, tag).at(-1));
-  return said ? cutAtWord(said, UNGATED_MAX) : undefined;
-};
-export const ungatedOf = lineOf("ungated");
-// An agent's `<unmet>...</unmet>` line: the acceptance criterion it knowingly left undone. Read the same way.
-// `<unmet who="person">...</unmet>` says the remainder needs a person (access, a deploy, a human-only file, a
-// decision): the note keeps that as `PERSON_MARK` in front, so the run record's `unmet` carries it to the
-// report and the status view, and no other run is spent on it (`needsDecision`).
+// A report's `unmet` items: the acceptance criteria an agent knowingly left undone. An item with `who: "person"` says the
+// remainder needs a person (access, a deploy, a human-only file, a decision): the note keeps that as `PERSON_MARK` in
+// front, so the run record's `unmet` carries it to the report and the status view, and no other run is spent on it (`needsDecision`).
 const unmetNote = (said: string, byPerson: boolean) => cutAtWord(byPerson && !said.startsWith(PERSON_MARK) ? PERSON_MARK + said : said, UNGATED_MAX);
-export const unmetOf = (text: string): string | undefined => {
-  const last = ownLineMatches(text, "unmet", true).at(-1);
-  const said = oneLine(last?.text);
-  if (!last || !said) return undefined;
-  return unmetNote(said, /(^|\s)who\s*=\s*(["']?)person\2(\s|$)/i.test(last.attrs));
-};
 // The resolver's `<stray path="...">reason</stray>` lines: each cleanly merged file it had to change, and why. Read like
 // every own-line tag, so a tag named in prose or code is no claim; a line with no path or no reason names nothing.
 export const strayNamesOf = (text: string): NamedStray[] =>
@@ -429,21 +435,20 @@ export const strayNamesOf = (text: string): NamedStray[] =>
     const why = m.text.replace(/\s+/g, " ").trim();
     return path && why && why !== "..." ? [{ path, why: cutAtWord(why, 300) }] : [];
   });
-// What a full review is shown of the implementer's `<unmet>` line: its words are dropped from the ticket's
+// What a full review is shown of the implementer's `unmet` items: their words are dropped from the ticket's
 // leftovers once a full review ran (`left`), so the reviewer must finish the criterion or restate it, or it is lost.
 // Empty when the implementer gave none, so the prompt carries no heading over nothing.
 export const implUnmetView = (unmet: string | undefined): string =>
   unmet
-    ? "# What the implementer left undone\n\nThe implementer ended with this `<unmet>` line, naming an acceptance criterion it knowingly left undone:\n\n" +
+    ? "# What the implementer left undone\n\nThe implementer's report listed this under `unmet`, naming an acceptance criterion it knowingly left undone:\n\n" +
       `> ${unmet}\n\n` +
-      "Finish it yourself, or restate it in your own `<unmet>` line. A criterion your final message neither " +
+      "Finish it yourself, or restate it in your own report's `unmet` items. A criterion your report neither " +
       "finishes nor restates is dropped from the ticket as done.\n\n"
     : "";
 
 // How much of the implementer's final message a full review is shown: the prompt asks the implementer for about 20 lines.
 export const IMPL_SAID_MAX = 4000;
-// An implementer's whole final message, with the kit's own tags (`<promise>`, `<unmet>`, `<changelog>`, `<followup>`,
-// `<ungated>`) and fenced blocks taken out first: a caveat ("I did not check that the new test fails without the
+// An implementer's whole final message, with the completion signal (an own-line `<promise>` block) and fenced blocks taken out first: a caveat ("I did not check that the new test fails without the
 // change") sits anywhere in its prose, usually in a list mid-message with a status line after it, and no other pass
 // reads that prose. Cut at a word to IMPL_SAID_MAX; undefined when the message has no prose. A `<report>` keeps its
 // words and loses only its tags: with a tracker agents do not write to, the implementer's prose for the ticket,
@@ -451,7 +456,7 @@ export const IMPL_SAID_MAX = 4000;
 export const implementerSaidOf = (text: string): string | undefined => {
   const prose = text
     .replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, "")
-    .replace(/^[ \t]*<(promise|unmet|changelog|followup|ungated)\b[^>\n]*>[\s\S]*?<\/\1>[ \t]*$/gm, "")
+    .replace(/^[ \t]*<promise\b[^>\n]*>[\s\S]*?<\/promise>[ \t]*$/gm, "")
     .replace(/<\/?report>/g, "")
     .replace(/(\n[ \t]*){3,}/g, "\n\n")
     .trim();
@@ -467,21 +472,19 @@ export const implSaidView = (said: string | undefined): string =>
       `${said.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n")}\n\n`
     : "";
 
-// The `<changelog>...</changelog>` lines of one agent's final message, each one line, in order.
-// Unlike `<ungated>` every own-line tag counts, not the last alone: a ticket may need several lines. An
-// empty tag or the echoed placeholder "..." does not count. A changelog line is one or two sentences, so a
-// tag that is longer than CHANGELOG_MAX, spans list items or holds a commit sha is an agent's whole message
-// (a prose mention of the tag can pair with a later closing tag), not a line: it is counted in `dropped`
-// and never shown, least of all cut off. `none` or `n/a` alone in a tag (any case, a full stop allowed) is the
-// answer the prompts name for a change nobody outside the code would notice: it is no line, and `none: true`
-// says an agent gave it (the key is absent otherwise).
+// The `changelog` items of an agent's report, each one line, in order. Every item counts, not the last alone: a
+// ticket may need several lines. An empty item or the echoed placeholder "..." does not count. A changelog line is
+// one or two sentences, so an item that is longer than CHANGELOG_MAX, spans list items or holds a commit sha is an
+// agent's whole message, not a line: it is counted in `dropped` and never shown, least of all cut off. `none` or
+// `n/a` alone in an item (any case, a full stop allowed) is no line, and `none: true` says an agent gave it (the
+// key is absent otherwise); an empty `changelog` list is the same answer (`saidOf`).
 export const CHANGELOG_MAX = 500;
 const saysNone = /^(?:none|n\/a)\.?$/i;
 const listItem = /^[ \t]*(?:[-*+•]|\d+[.)])[ \t]/m;
 const commitSha = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
-// `why` has one entry per dropped tag, in order: what the closing summary says of it (`droppedWords`).
+// `why` has one entry per dropped item, in order: what the closing summary says of it (`droppedWords`).
 export type ChangelogScan = { lines: string[]; why: string[]; none?: true };
-// The rules for each text an agent gave as a changelog line, whether it came in a tag or as an item of a report.
+// The rules for each text an agent gave as a changelog line.
 const judgeChangelog = (raws: readonly string[]): ChangelogScan => {
   const lines: string[] = [];
   const why: string[] = [];
@@ -497,28 +500,21 @@ const judgeChangelog = (raws: readonly string[]): ChangelogScan => {
   }
   return { lines, why, ...(none ? { none: true as const } : {}) };
 };
-export const changelogScan = (text: string): ChangelogScan => judgeChangelog(ownLineTags(text, "changelog"));
-export const changelogRead = (text: string): { lines: string[]; dropped: number; none?: true } => {
-  const { lines, why, none } = changelogScan(text);
-  return { lines, dropped: why.length, ...(none ? { none } : {}) };
-};
-export const changelogOf = (text: string): string[] => changelogScan(text).lines;
 
-/** A ticket's dropped tags as the run keeps them: how many, and why where a pass said (an older record has a count alone). */
+/** A ticket's dropped items as the run keeps them: how many, and why where a pass said (an older record has a count alone). */
 export type ChangelogDrops = { count: number; why: string[] };
 
-// Adds one pass's lines to the ticket's and returns how many tags were no line. A full review that gives
+// Adds one pass's lines to the ticket's and returns how many items were no line. A full review that gives
 // any lines gives the full set for the branch (its prompt asks it to restate the implementer's along with
 // its own), so its set replaces the earlier one: a rewording then shows once however few words it shares,
-// and a distinct change that shares words is not dropped for it. The tags the implementer's message had
+// and a distinct change that shares words is not dropped for it. The items the implementer's report had
 // dropped went with that message: `drops`, when given, becomes the review's own. A narrow pass (after a
 // conflict resolution, a base merge or a repair) sees only what it reviewed, not the branch: its set is
 // lines for what it changed itself, so it adds to the earlier set - replacing would drop every line the
-// implementer gave - and its drops are added. A pass that gives none (no tag, or only `none`) leaves the
+// implementer gave - and its drops are added. A pass that gives none (no item, or only `none`) leaves the
 // earlier set standing and adds its drops. Two lines of one pass are two changes, however alike their words ("`size --json`
 // prints ..." and "`status --json` prints ...").
-export const addChangelog = (have: string[], text: string | ChangelogScan, narrow = false, drops?: ChangelogDrops): number => {
-  const read = typeof text === "string" ? changelogScan(text) : text;
+export const addChangelog = (have: string[], read: ChangelogScan, narrow = false, drops?: ChangelogDrops): number => {
   const replaces = !!read.lines.length && !narrow;
   if (drops) {
     if (replaces) {
@@ -536,7 +532,7 @@ export const addChangelog = (have: string[], text: string | ChangelogScan, narro
   return read.why.length;
 };
 
-/** A problem outside its ticket that an agent named in a `<followup>` line: the kit files it for triage once the run has landed. */
+/** A problem outside its ticket that an agent named in a `followups` item: the kit files it for triage once the run has landed. */
 export type FollowUp = {
   title: string;
   evidence: string;
@@ -569,7 +565,7 @@ const recordedOf = (f: FollowUp): FiledFollowUp => ({
 
 // A ticket title is short: a longer one is a paragraph, cut at a word. GitHub refuses more than 256.
 export const FOLLOWUP_TITLE_MAX = 120;
-// Every own-line `<followup>title - evidence</followup>` of one final message, in order. An agent that
+// Every `followups` item of a report, in order, as `title - evidence`. An agent that
 // left a problem in prose lost it (nobody reads the message), so the kit reads these and files them.
 // The title is what comes before the first " - " outside double quotes ("...", “...”) and backticks, so a
 // title quoting UI text or a command that holds one keeps it; with none outside them (an unclosed quote)
@@ -597,44 +593,39 @@ const readFollowUps = (raws: readonly string[]): Omit<FollowUp, "from" | "phase"
     const cut = cutAtWord(title, FOLLOWUP_TITLE_MAX);
     return [{ title: cut, ...(cut !== title ? { fullTitle: title } : {}), evidence: at > 0 ? said.slice(at + 3).trim() : "" }];
   });
-export const followUpsOf = (text: string): Omit<FollowUp, "from" | "phase">[] => readFollowUps(ownLineTags(text, "followup"));
 
-/** What a Claude pass said of its work, whether it said it in tags or in a report (`saidOf`). */
+/** What a Claude pass said of its work, in its report or reports (`saidOf`). */
 export type Said = { unmet?: string; ungated?: string; changelog: ChangelogScan; followups: Omit<FollowUp, "from" | "phase">[] };
 
 /**
- * What a pass's final message said: its `unmet`, `ungated`, changelog read and follow-ups. With no report (REPORT_SCHEMA=0,
- * or no valid report came) it reads the whole `text` as the tag readers always did. With one, the report stands for
- * the pass's last iteration, and the iterations before it - `text` with the last one's `output` taken off its end - are
- * still read for the tags they left: a follow-up or a changelog line an earlier iteration named is still filed. `unmet`
- * and `ungated` are the report's alone (an earlier iteration's unmet criterion may be finished by the last). A text that
- * does not end with the output is read whole, as a line read twice costs less than one lost.
+ * What a pass said of its work, from the reports its iterations returned (`ReportFacts.reports`, oldest first). `unmet` and
+ * `ungated` are the last report's alone (an earlier iteration's unmet criterion may be finished by the last); the changelog
+ * lines and the follow-ups are the union across every report, so a follow-up an earlier iteration named is still filed. An
+ * empty `changelog` list in the last report is the answer `none`. With no report there is nothing to read: no `none` either,
+ * and an earlier iteration with no report adds nothing.
  */
-export const saidOf = (text: string, facts?: Pick<ReportFacts, "report" | "output">): Said => {
-  const report = facts?.report;
-  if (!facts || !report) return { unmet: unmetOf(text), ungated: ungatedOf(text), changelog: changelogScan(text), followups: followUpsOf(text) };
-  const earlier = text.endsWith(facts.output) ? text.slice(0, text.length - facts.output.length) : text;
-  const items = report.unmet.assessed ? report.unmet.items.flatMap((i) => { const t = oneLine(i.text); return t ? [{ who: i.who, text: t }] : []; }) : [];
+export const saidOf = (reports: readonly Report[]): Said => {
+  const last = reports.at(-1);
+  if (!last) return { changelog: { lines: [], why: [] }, followups: [] };
+  const items = last.unmet.assessed ? last.unmet.items.flatMap((i) => { const t = oneLine(i.text); return t ? [{ who: i.who, text: t }] : []; }) : [];
   const unmet = items.length ? unmetNote(joinNotes(items.map((i) => i.text)), items.some((i) => i.who === "person")) : undefined;
-  const ungatedItems = report.ungated.flatMap((u) => oneLine(u) ?? []);
-  const changelog = judgeChangelog([...ownLineTags(earlier, "changelog"), ...report.changelog]);
+  const ungatedItems = last.ungated.flatMap((u) => oneLine(u) ?? []);
+  const changelog = judgeChangelog(reports.flatMap((r) => r.changelog));
   return {
     unmet,
     ungated: ungatedItems.length ? cutAtWord(joinNotes(ungatedItems), UNGATED_MAX) : undefined,
-    // An empty list is the report's answer `none`, as `<changelog>none</changelog>` is.
-    changelog: report.changelog.length ? changelog : { ...changelog, none: true },
-    followups: readFollowUps([...ownLineTags(earlier, "followup"), ...report.followups]),
+    changelog: last.changelog.length ? changelog : { ...changelog, none: true },
+    followups: readFollowUps(reports.flatMap((r) => r.followups)),
   };
 };
 
 /** One pass's report as the step's timings line records it (`reportTiming`). */
-export type ReportTiming = { came: "report" | "tags" | "missing"; missing?: string; tries?: number; turns?: number; gapMs?: number; silenceMs?: number; cutOff?: true };
+export type ReportTiming = { came: "report" | "missing"; missing?: string; tries?: number; turns?: number; gapMs?: number; silenceMs?: number; cutOff?: true };
 
 /**
  * Whether the report came, for the step's timings line. `failed` is `agentFailure`'s text for a pass that threw: it came
  * to nothing (`missing: failed: ...`) unless the capture saw the retries run out, which is the better reason. With no
- * report, `came` is `tags` when the last iteration's output held an own-line tag of the kinds the report replaces, and
- * `missing` keeps the reason either way.
+ * report, `came` is `missing` and `missing` keeps the reason. (An older line's `came` may be `tags`: nothing reads it.)
  */
 export const reportTiming = (facts: ReportFacts, failed?: string): ReportTiming => {
   const common = {
@@ -647,11 +638,10 @@ export const reportTiming = (facts: ReportFacts, failed?: string): ReportTiming 
   // The capture's own reason is the better one: the retries that ran out (Claude), or the code of a turn Codex failed (`failed: invalid_json_schema`).
   if (failed !== undefined) return { came: "missing", missing: facts.missing === "retries exhausted" || facts.missing?.startsWith("failed: ") ? facts.missing : `failed: ${failed}`, ...common };
   if (facts.report) return { came: "report", ...common };
-  const tagged = ["unmet", "changelog", "followup", "ungated"].some((tag) => ownLineMatches(facts.output, tag, tag === "unmet").length > 0);
-  return { came: tagged ? "tags" : "missing", missing: facts.missing ?? "no report", ...common };
+  return { came: "missing", missing: facts.missing ?? "no report", ...common };
 };
-// A reviewer that names a known gap in prose and files it as neither a `<followup>` nor an `<unmet>` line
-// loses it: nobody reads the message. The words that name one, as a person writes them ("left alone",
+// A reviewer that names a known gap in prose and files it as neither a `followups` nor an `unmet` item
+// of its report loses it: nobody reads the message. The words that name one, as a person writes them ("left alone",
 // "remains", "a gap", "not fixed"); the wording of the prompts alone did not hold.
 const GAP_WORDS = /\b(?:left\s+(?:alone|unfixed|as\s+is|undone)|remains?|remaining|gaps?|not\s+(?:fixed|addressed|handled)|unfixed|unaddressed|still\s+(?:fails?|broken|wrong))\b/i;
 // What the same words say when they report there is nothing left ("nothing remains", "no gaps", "no remaining
@@ -708,7 +698,7 @@ const QUOTED = /`[^`\n]*`|"[^"]*"|\u201c[^\u201d]*\u201d/g;
 const withoutQuotes = (sentence: string) => sentence.replace(QUOTED, (m) => (m.startsWith("`") ? m : ""));
 // A quote is held whole while a unit is split into sentences: a quoted sentence's own full stop ends no sentence of the reviewer's.
 const QUOTE_HELD = /\uE000(\d+)\uE000/g;
-// The sentences of a message, read as a person would: a tag's content (`<ungated>`, `<changelog>`) and a
+// The sentences of a message, read as a person would: a tag's content (`<report>`) and a
 // fenced block are no prose, a heading is no sentence, a list item is a unit of its own, and a paragraph's
 // wrapped lines join. Each sentence keeps the unit it came from, for the context a gap sentence needs.
 const sentencesOf = (text: string): { text: string; unit: number }[] => {
@@ -752,14 +742,14 @@ const isLeadIn = (sentence: string): boolean => {
     .slice(1)
     .every((w) => !/^[A-Z]/.test(w.replace(/^[(*]+/, "")) || /^I(?:['\u2019]\w+)?\W*$/.test(w));
 };
-// The gap sentences of a reviewer's final message, when it filed none: a message with a `<followup>` or an
-// `<unmet>` line has said it the way the kit reads. Several sentences are one note. A gap sentence that opens
+// The gap sentences of a reviewer's final message, when it filed none: a report with a `followups` or an
+// `unmet` item has said it the way the kit reads. Several sentences are one note. A gap sentence that opens
 // with an anaphor brings the sentences before it in its paragraph, as many as fit under UNGATED_MAX (the
 // nearest first), because what it points at is one of them. A gap sentence that is a lead-in (`isLeadIn`)
 // brings the sentences after it in its unit instead, in order, within the same size.
 // A gap still open, said anywhere in the message: it outweighs an opening that says the gap was fixed.
 const STILL_OPEN = /\b(?:remains?|not\s+(?:yet\s+)?(?:fixed|addressed|handled)|left\s+(?:alone|unfixed|undone)|unfixed|still\s+(?:fails?|broken|wrong|open))\b/i;
-export const gapOf = (text: string, filed: Said = saidOf(text)): string | undefined => {
+export const gapOf = (text: string, filed: Said): string | undefined => {
   if (filed.followups.length || filed.unmet) return undefined;
   const all = sentencesOf(text);
   // A review that opens by saying it found a gap and fixed it ("I found one gap in the implementer's work and fixed it.")
@@ -806,12 +796,12 @@ const isJson = (text: string): boolean => {
 };
 
 /**
- * The gap a review pass left in prose, for the review loop. With the report schema on the cross-review's final message is
+ * The gap a review pass left in prose, for the review loop. The cross-review's final message is
  * the JSON report (or, a report that came out wrong, still JSON): its words are the schema's, not a reviewer's prose, so
- * `gapOf` reads none of it. `schema` is a parameter for a test: the switch is read once at import.
+ * `gapOf` reads none of it.
  */
-export const reviewGap = (r: { stdout: string; said: Said }, cross: boolean, schema: boolean = REPORT_SCHEMA): string | undefined =>
-  schema && cross && isJson(r.stdout) ? undefined : gapOf(r.stdout, r.said);
+export const reviewGap = (r: { stdout: string; said: Said }, cross: boolean): string | undefined =>
+  cross && isJson(r.stdout) ? undefined : gapOf(r.stdout, r.said);
 
 // The phase a pass's name says, in the words a person reads in the filed ticket.
 const phaseOf = (name: string) =>
@@ -1071,7 +1061,7 @@ export const fileFollowUps = async (
 };
 
 /**
- * What the pipelines' `<followup>` lines go into, and the run record behind it. Each line is written to
+ * What the pipelines' `followups` items go into, and the run record behind it. Each item is written to
  * the record as its pass ends, as an unfiled entry (no `id`): a run that stops before its end (a crash,
  * a safety stop) never reaches the filing after the landings, and its lines were then in memory only -
  * not in the closing summary, and unknown to the next run. A title is listed once, and not at all when
@@ -1198,7 +1188,7 @@ export const createFollowUpBook = (
 export const alreadyNamedView = (named: readonly NamedFollowUp[], ref: (id: string) => string): string =>
   named.length
     ? "# Follow-ups already named from this ticket\n\nThese problems outside this ticket are filed already, or will be when this run lands. " +
-      "Do not give a `<followup>` line for any of them again, in any wording; a problem not on this list gets its own line.\n\n" +
+      "Do not give a `followups` item for any of them again, in any wording; a problem not on this list gets its own item.\n\n" +
       named.map((n) => (n.id !== undefined ? `- ${ref(n.id)} ${n.title}` : `- ${n.title} (named by this ticket's ${n.phase ?? "earlier"} pass)`)).join("\n") +
       "\n\n"
     : "";
@@ -1216,13 +1206,13 @@ export const runTicketsView = (
 ): string =>
   (others.length
     ? "# Other tickets in this run\n\nThese tickets run in this same run. A problem one of them covers is that ticket's work, not a finding of yours: " +
-      "give it no `<followup>` line, in any wording.\n\n" +
+      "give it no `followups` item, in any wording.\n\n" +
       others.map((t) => `- ${ref(t.id)} ${t.title}`).join("\n") +
       "\n\n"
     : "") +
   (byOthers.length
     ? "# Named by other tickets this run\n\nThese problems were named by the agents of other tickets of this run, and are filed already or will be when this run lands. " +
-      "Give no `<followup>` line for any of them, in any wording.\n\n" +
+      "Give no `followups` item for any of them, in any wording.\n\n" +
       byOthers
         .map((n) => (n.id !== undefined ? `- ${ref(n.id)} ${n.title}` : `- ${n.title} (named by ${n.from !== undefined ? ref(n.from) : "another ticket"}'s ${n.phase ?? "earlier"} pass)`))
         .join("\n") +
@@ -1754,11 +1744,11 @@ export type PipelineContext = {
   /** What the agents reported, by ticket, when they cannot write to the tracker. */
   reports: Map<string, string>;
   notes: Note[];
-  /** Where the `<followup>` lines of every agent pass go as the pass ends: the run's book (`createFollowUpBook`), which records and later files them. A pipeline given none keeps none. */
+  /** Where the `followups` items of every agent pass go as the pass ends: the run's book (`createFollowUpBook`), which records and later files them. A pipeline given none keeps none. */
   followUps?: { push(f: FollowUp): unknown; namedFrom?(from: string): NamedFollowUp[]; namedByOthers?(from: string): NamedFollowUp[] };
   /** The tickets this turn may run (`burndown()`'s `candidates`): each agent is shown the others by ref and title (`runTicketsView`). None, and it is shown none. */
   tickets?: readonly { id: string; title: string }[];
-  /** With the report schema on (the default): where a pass (Claude, or the Codex cross-review) leaves whether its report came (`reportTiming`), by ticket, for the step's timings line to take. A pipeline given none records none. */
+  /** Where a pass (Claude, or the Codex cross-review) leaves whether its report came (`reportTiming`), by ticket, for the step's timings line to take. A pipeline given none records none. */
   reportTimings?: Map<string, ReportTiming>;
   /** Each ticket's time in its pipelines, added up over its attempts. */
   took: Map<string, number>;
@@ -2184,7 +2174,7 @@ export const createPipeline = (ctx: PipelineContext) => {
     const own = overrides.get(issue.id) ?? {};
     const implModel = own.model ?? IMPL_MODEL;
     // `IMPL_UNMET`, `IMPL_SAID` and `IMPL_CHANGELOG` are empty here: only a full review is shown the implementer's
-    // unmet line, final message and changelog lines (see `implUnmetView`, `implSaidView`, `implChangelogView`).
+    // unmet items, final message and changelog lines (see `implUnmetView`, `implSaidView`, `implChangelogView`).
     // `FOLLOWUPS_NAMED` is empty here too, and filled at every agent pass (`pass`) from the run's follow-up book.
     const promptArgs = { ISSUE_NUMBER: issue.id, TICKET: ref(issue.id), IMPL_UNMET: "", IMPL_SAID: "", IMPL_CHANGELOG: "", FOLLOWUPS_NAMED: "", ...tracker.promptArgs(issue.id) };
     const merge = await mergedEarlier(issue.id, branch);
@@ -2231,7 +2221,7 @@ export const createPipeline = (ctx: PipelineContext) => {
 
     // Every agent pass goes through here: its readable log is tidied once the pass has returned, or thrown.
     // Its anonymous memory is sampled while it runs, for the agent's figure on the peaks line (src/peaks.ts).
-    // Its `<followup>` lines are read here too, so no pass - a narrow review, a repair - can leave one unread.
+    // Its report's `followups` are read here too, so no pass - a narrow review, a repair - can leave one unread.
     // A pass that hits the plan's usage limit, with `USAGE_PAUSE` set, does not end the ticket: the run pauses
     // until the window resets, this ticket parks like any other at a juncture (sandbox closed, branch kept), and
     // the same pass runs again in a fresh sandbox after the resume. Its time parked is `waitMs` of the step.
@@ -2246,20 +2236,25 @@ export const createPipeline = (ctx: PipelineContext) => {
       const phase = phaseOf(opts.name ?? "");
       const parkedBefore = parkedInStep;
       for (;;) {
+        // The agent's capture of the report, ended as the pass returns or throws. Begun at each turn, so a usage-limit retry
+        // (the same agent, run again) starts a fresh list of reports.
+        const capture = passReport(opts.agent);
+        capture?.begin();
         const logFrom = logSize(opts.logging);
         if (opts.logging?.type === "file" && typeof opts.logging.path === "string") passStarts.set(basename(opts.logging.path), logFrom);
         // An agent killed for memory ends like any killed process: the cgroup's counts say which it was, and whose limit.
         const oomBefore = await oomKills(sandbox);
         try {
-          // The agent's capture of the report, ended as the pass returns or throws.
-          const capture = passReport(opts.agent);
           const r = await sampling(sandbox, "agent", () => sandbox.run({ ...opts, completionTimeoutSeconds: COMPLETION_TIMEOUT_SECONDS }).finally(() => capture?.finish()))
             .then((r) => {
               const facts = capture?.read();
               if (facts) ctx.reportTimings?.set(issue.id, reportTiming(facts));
-              const said = saidOf(r.stdout ?? "", facts);
+              const said = saidOf(facts?.reports ?? []);
               for (const f of said.followups) ctx.followUps?.push({ ...f, from: issue.id, phase, ...testsOfRepair(phase, f, told.failing) });
-              return Object.assign(r, { said });
+              // Whether the last iteration's report came, for the holds (`noReportHold`): read from here, never from `ctx.reportTimings`
+              // (per ticket, overwritten by the cross-review, and a test may give none). Never decided by throwing: a throw starts a second, editing review.
+              const report: PassReport = { came: !!facts?.report, missing: facts?.missing ?? "no report" };
+              return Object.assign(r, { said, report });
             });
           // The kernel kills the largest process, usually a test the agent started, not the agent: the pass goes on, and the
           // agent saw only `Killed`.
@@ -2653,6 +2648,16 @@ export const createPipeline = (ctx: PipelineContext) => {
       // A pass's own commits, counted as `commits` is (no merges): a pass's commit list includes the
       // base commits its merge brought in, which read as `commits=1 (review=14)`.
       const ownNow = () => ownCommits(base, branch, project.root);
+      // A pass that returned without a valid report holds the ticket (`noReportHold`): the branch is kept, nothing lands, and the
+      // caller returns this before it records `reviewed` or what the agents said, so a ticket whose labels are moved by hand
+      // does not land on the next run with no review (`reviewedOnlyHead`).
+      const holdNoReport = (who: "implementer" | "reviewer", r: { report: PassReport; stdout: string }, carried: Pick<Outcome, "reviewCommits" | "gates"> & Partial<Pick<Outcome, "repairs" | "idleRepairs">>): Outcome | undefined => {
+        const hold = noReportHold(ref(issue.id), issue.id, who, r.report, tracker.agentsWrite ? undefined : tags(r.stdout ?? "").report);
+        if (!hold) return undefined;
+        console.log(hold.log);
+        notes.push({ issue: issue.id, kind: "hold", text: hold.note });
+        return heldResolution(issue.id, branch, hold.heldNote, { commits: ownNow(), ...carried });
+      };
       // The same commits by name, for the merge comment: `ownList()` ahead of a pass, `noteReviewed(before)` after it.
       let reviewLog = landOnly && requeued ? firstAttemptReviewLog(results, issue.id) : [];
       const ownList = () => ownCommitList(base, branch, project.root);
@@ -2673,7 +2678,7 @@ export const createPipeline = (ctx: PipelineContext) => {
       // Whether any pass answered `none`; it counts only while no pass has given a line (see `agentsSaid`).
       let changelogSaidNone = landOnly ? !!readHeads(project.root)[issue.id]?.changelogNone : false;
       // The implementer's lines come first; a later full review that gives lines restates the branch's whole
-      // set and replaces them - and the tags dropped from the set it replaced - a narrow pass adds its own
+      // set and replaces them - and the items dropped from the set it replaced - a narrow pass adds its own
       // (see addChangelog).
       const noteChangelog = (said: Said | undefined, narrow = false) => {
         if (!project.changelog || !said) return;
@@ -2706,8 +2711,9 @@ export const createPipeline = (ctx: PipelineContext) => {
         };
       };
       // The full review of the branch, as the first attempt's: the implementer's word is shown (`implSaid`), and
-      // the ticket's comments, which its prompt reads. Returns the review commits it made.
-      const fullReview = async () => {
+      // the ticket's comments, which its prompt reads. Returns the review commits it made, or `held`: the Claude review
+      // returned no report, decided before the cross-review (a held branch spends no Codex pass) and before `reviewed` is recorded.
+      const fullReview = async (): Promise<{ commits: number; held?: Outcome }> => {
         await juncture("review");
         // The comments the reviewer is about to read. Only this review records the count: the narrow reviews and the
         // re-review after a repair are told to leave the spec alone, so a comment before them is still unread.
@@ -2727,6 +2733,8 @@ export const createPipeline = (ctx: PipelineContext) => {
           undefined,
           () => reviewModel,
         );
+        const held = holdNoReport("reviewer", review, { reviewCommits: reviewCommits + ownNow() - beforeReview, gates: landOnly ? readHeads(project.root)[issue.id]?.gates ?? [] : [], repairs: earlierRepairs, idleRepairs: earlierIdle });
+        if (held) return { commits: ownNow() - beforeReview, held };
         if (CROSS_REVIEW) await juncture("cross-review");
         // Asked after the juncture: a pause there may have lasted until Codex's window reset. The cross-review is a second
         // opinion, so a spent Codex plan skips it and the ticket lands with one opinion fewer, said here and in the summary.
@@ -2763,7 +2771,7 @@ export const createPipeline = (ctx: PipelineContext) => {
           }
         }
         noteReviewed(listBefore);
-        return ownNow() - beforeReview;
+        return { commits: ownNow() - beforeReview };
       };
       if (landOnly && lateComment) {
         // A person commented after the review: the resolver (if the merge conflicted) worked from the old spec, and a clean
@@ -2772,7 +2780,9 @@ export const createPipeline = (ctx: PipelineContext) => {
         console.log(`${ref(issue.id)}: a comment since its review${mergeConflicted ? ", merge resolved" : ""} - full review.`);
         ungated.length = 0;
         gaps.length = 0;
-        reviewCommits += await fullReview();
+        const full = await fullReview();
+        if (full.held) return full.held;
+        reviewCommits += full.commits;
       } else if (landOnly && (mergeConflicted || carriedMerge) && greenHead !== undefined) {
         // The resolver finished the merge on a branch reviewed and green at greenHead, or the branch
         // carries a merge from an earlier run that no review has read: nobody has seen its
@@ -2781,6 +2791,8 @@ export const createPipeline = (ctx: PipelineContext) => {
         const beforeResolved = ownNow();
         const listResolved = ownList();
         const resolved = await narrowReview(greenHead, "after conflict resolution", namedStrays);
+        const heldResolved = holdNoReport("reviewer", resolved, { reviewCommits: reviewCommits + ownNow() - beforeResolved, gates: readHeads(project.root)[issue.id]?.gates ?? [], repairs: earlierRepairs, idleRepairs: earlierIdle });
+        if (heldResolved) return heldResolved;
         await noteHead(issue.id, branch, { reviewed: sh("git", ["rev-parse", branch], project.root) });
         reviewCommits += ownNow() - beforeResolved;
         noteReviewed(listResolved);
@@ -2834,6 +2846,11 @@ export const createPipeline = (ctx: PipelineContext) => {
           return { issue: issue.id, branch, status: "nochange", commits: 0, reviewCommits: 0, repairs: earlierRepairs, idleRepairs: earlierIdle, gates: [] };
         }
 
+        // The branch has commits and the implementer's unmet criteria are unknown: held, not reviewed or gated. After the hand-back
+        // and `nochange` above, so a tracker-writing agent's hand-back gets no second, wrong message and a refused commit keeps its kept worktree.
+        const heldImpl = holdNoReport("implementer", impl, { reviewCommits: 0, gates: [], repairs: earlierRepairs, idleRepairs: earlierIdle });
+        if (heldImpl) return heldImpl;
+
         const beforeReview = conflicted("review", { reviewCommits: 0, repairs: earlierRepairs, idleRepairs: earlierIdle, carried });
         if (beforeReview) return beforeReview;
 
@@ -2848,6 +2865,8 @@ export const createPipeline = (ctx: PipelineContext) => {
           const beforeMerged = ownNow();
           const listMerged = ownList();
           const merged = await narrowReview(since, "after base merge");
+          const heldMerged = holdNoReport("reviewer", merged, { reviewCommits: ownNow() - beforeMerged, gates: [], repairs: earlierRepairs, idleRepairs: earlierIdle });
+          if (heldMerged) return heldMerged;
           await noteHead(issue.id, branch, { reviewed: sh("git", ["rev-parse", branch], project.root) });
           reviewCommits = ownNow() - beforeMerged;
           noteReviewed(listMerged);
@@ -2858,7 +2877,9 @@ export const createPipeline = (ctx: PipelineContext) => {
           if (u) unmet.push(u);
           await noteHead(issue.id, branch, agentsSaid());
         } else {
-          reviewCommits = await fullReview();
+          const full = await fullReview();
+          if (full.held) return full.held;
+          reviewCommits = full.commits;
         }
       }
 
@@ -3209,6 +3230,8 @@ export const createPipeline = (ctx: PipelineContext) => {
           unreviewed = true;
           return undefined;
         });
+        const heldAfter = after && holdNoReport("reviewer", after, { reviewCommits: reviewCommits + ownNow() - beforeAfter, repairs: earlierRepairs + repairs - idle, idleRepairs: earlierIdle + idle, gates: gated.gates });
+        if (heldAfter) return heldAfter;
         if (after) {
           await noteHead(issue.id, branch, { reviewed: sh("git", ["rev-parse", branch], project.root) });
           reviewCommits += ownNow() - beforeAfter;
@@ -3750,7 +3773,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
   // A green ticket from the ledger's ready mark until its landing begins or it leaves the run: in neither `active` nor `landing`, it would read as finished.
   const queuedToLand = new Map<string, number>();
   const took = new Map<string, number>();
-  // With the report schema on: whether the last agent pass of each issue's step had its report (`reportTiming`), left by the pass and taken by its step's timings line.
+  // Whether the last agent pass of each issue's step had its report (`reportTiming`), left by the pass and taken by its step's timings line.
   const reportTimings = new Map<string, ReportTiming>();
   // Each issue's waits for a gates slot or another's fix, inside `took` but not part of its usual time.
   const waited = new Map<string, number>();
@@ -4122,7 +4145,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
   const reports = new Map<string, string>();
   // The hold notes, an agent's <blocked> or the kit's own hold: the ledger says the ticket is held, and gives it no second comment.
   const notes: Note[] = [];
-  // Out-of-scope problems the agents named in `<followup>` lines: in the run record as they arrive, filed after the notes below
+  // Out-of-scope problems the agents named in their reports' `followups`: in the run record as they arrive, filed after the notes below
   // or, when the run stops before then, by the stop. A title filed by an earlier turn of this run is not listed again.
   // And what earlier runs filed from the tickets this turn runs, from the history: a repeat of one is a comment on its issue.
   const followUps = createFollowUpBook(run, {

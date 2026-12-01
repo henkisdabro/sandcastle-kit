@@ -23,9 +23,9 @@ test("the review removes an unneeded dependency and switches one to the registry
   assert.match(review, /Remove one the ticket does not need; switch one from outside the registry to the registry's release where there is one;/);
 });
 
-test("a dependency the ticket needs only from elsewhere goes in an <ungated> line, with its package and source", () => {
+test("a dependency the ticket needs only from elsewhere goes in an ungated item, with its package and source", () => {
   const review = read("review.md");
-  assert.match(review, /if the ticket needs one only published elsewhere, keep it and name the package and its source in an `<ungated>` line, so a person checks it\./);
+  assert.match(review, /if the ticket needs one only published elsewhere, keep it and name the package and its source in an `ungated` item of your report, so a person checks it\./);
   assert.match(review, /a dependency from outside the registry \(item 3\)/);
 });
 

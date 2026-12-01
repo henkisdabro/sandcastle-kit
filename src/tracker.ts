@@ -184,7 +184,7 @@ const LIST_LIMIT = 500;
 
 /**
  * Makes sure the triage label (`needs-triage` unless the repo maps it) exists,
- * for the follow-up issues filed from the agents' `<followup>` lines. Created here, on the
+ * for the follow-up issues filed from the agents' `followups` items. Created here, on the
  * host with its own `gh` login: the sandbox token can add a label but not
  * create one. No --force, so a label a person already made keeps its colour and
  * description. A failure only costs the label, never the run.
@@ -916,7 +916,7 @@ export type Resolved = {
   source: "config" | "docs/agents" | "default";
   /** The label (GitHub) or status (files) of a ticket held for a person: the `ready-for-human` role. */
   held: string;
-  /** The label (GitHub) or status (files) the kit files the agents' `<followup>` lines with: the `needs-triage` role. */
+  /** The label (GitHub) or status (files) the kit files the agents' `followups` items with: the `needs-triage` role. */
   triage: string;
   note?: string;
 };

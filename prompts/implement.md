@@ -43,7 +43,7 @@ Files where that merge conflicts (empty when none): !`git diff --name-only --dif
 the orchestrator merges this branch into `{{TARGET_BRANCH}}` when you finish, and an unresolved
 conflict leaves all of your work unmerged, run after run. Keep both sides' changes (theirs is
 merged work, not yours to undo), run the typecheck gate and the tests that cover the lines you resolved
-(a handful, never every test of a central module), then `git commit --no-edit`. If resolving it is all this pass does, write no `<unmet>` line for a
+(a handful, never every test of a central module), then `git commit --no-edit`. If resolving it is all this pass does, list no `unmet` item for a
 criterion you did not re-examine on the merged branch: an earlier pass's state is unknown to you.
 
 # Before you write anything
@@ -57,7 +57,7 @@ file you have read stays in your context, so never read it whole again.
 
 - **Scope is the ticket and nothing else.** Every acceptance criterion the ticket lists is in scope,
   and so is a regression your change causes: fix both here, never "for the next ticket". Anything you
-  discover that is out of scope becomes a `<followup>` line (see "Finishing"), never a TODO comment and never scope creep.
+  discover that is out of scope becomes a `followups` item of your report (see "Finishing"), never a TODO comment and never scope creep.
 - **Never remove a safety guard to make something pass.** A failing assertion, a blocking lint rule
   or a type error is a signal to fix the cause. Deleting the guard is a blocked outcome, not a fix -
   unless the ticket itself names that guard as the defect *and* you can show what independently
@@ -82,7 +82,7 @@ file you have read stays in your context, so never read it whole again.
   other sandboxes run at the same moment and slow it). Never start it in the background and wait on
   it with `sleep`, which Claude Code blocks, or `pgrep -f`, which matches its own loop. Run each gate once per check, and never to time or compare it: other sandboxes share the machine, so a timing taken here is noise
   and slows them. When a ticket asks for a wall time or a before-and-after figure, leave it as an
-  `<unmet>` line for a person. If a command is moved to the background anyway, do not wait on it
+  `unmet` item for a person (`who: "person"`). If a command is moved to the background anyway, do not wait on it
   with Monitor either: end your turn and say what is still running. Look in the project rules for how the test runner reports a
   pass and a failure, and grep for that, not for another runner's format.
 - **Long commands that are not gates.** A long command that is not a gate - a download, an install, a build - also runs in the foreground
@@ -155,39 +155,34 @@ observed.
 
 # Finishing
 
-Keep your final message short, about 20 lines beside the tagged lines below: what you did and what
-you observed. Never paste whole files, logs or rendered output into it.
+Your last step is the structured report your tools ask for (the harness gives you a tool for it; the
+schema is `report.schema.json`). Its fields are named below. A pass that ends with no valid report holds the
+ticket for a person, so always give it. Keep your final message short, about 20 lines beside the report: what you
+did and what you observed. Never paste whole files, logs or rendered output into it.
 
 **If you completed the ticket:** make sure the typecheck gate and the tests covering your change pass,
 make sure everything is committed, then output `<promise>COMPLETE</promise>`.
 
 **If you knowingly leave an acceptance criterion undone** (you could not do it, or it needs a decision
-that is not yours), commit the rest and say which one, in one sentence, on a line of its own in your
-final message:
-
-<unmet>...</unmet>
-
-with your sentence in place of the dots. The branch still merges if its gates are green, but the ticket
-stays open with that criterion named, and the next run picks up the remainder. Leave the line out when
+that is not yours), commit the rest and name it in the report's `unmet` field: `assessed: true` and one item
+per criterion, with one sentence in its `text`. The branch still merges if its gates are green, but the ticket
+stays open with that criterion named, and the next run picks up the remainder. Leave `items` empty only when
 every criterion is met: a criterion you chose not to do because it seemed out of scope is not a reason
-to omit it.
+to omit it. Set `assessed` to false, with no items, only when you did not check the criteria.
 
 If what is left needs a person and no agent can do it (access you do not have, a deploy, a file agents may
-not edit, a decision), open the line as `<unmet who="person">...</unmet>` instead: a plain `<unmet>` line is
+not edit, a decision), give the item `who: "person"` instead: an item with `who: "agent"` is
 picked up again by the next run, which would spend an agent on work only a person can do. A step
-only a person can do is an `<unmet who="person">` line even when the ticket already says so: prose
+only a person can do is a `who: "person"` item even when the ticket already says so: prose
 in your message or the code does not carry it.
 
 **A problem, limitation, risk or trade-off you judge outside the ticket** does not stay in the prose of
-your final message: the tracker does not read it, and the reviewer is shown the message, cut at about 4,000 characters, but files nothing from it. Put each one on a line of its own:
-
-<followup>title - one line of evidence</followup>
-
-with a short ticket title, then the one line that shows it is real (a file and line, a command and
+your final message: the tracker does not read it, and the reviewer is shown the message, cut at about 4,000 characters, but files nothing from it. Put each one in the report's `followups` field, one item each,
+as `title - one line of evidence`: a short ticket title, then the one line that shows it is real (a file and line, a command and
 what it printed). The orchestrator files each as a new ticket for triage, naming this ticket, so do not
 file it yourself. A note about this change for the reviewer goes in the commit body instead. Never a
-`<followup>` for code this branch adds, or a limitation it chose and documented: fix it on the branch,
-or name the criterion left undone in an `<unmet>` line.
+`followups` item for code this branch adds, or a limitation it chose and documented: fix it on the branch,
+or name the criterion left undone in `unmet`.
 
 **If the ticket turns out to be already fixed, false, or latent:** commit nothing. {{KIT_NOCHANGE}}
 Then output `<promise>COMPLETE</promise>`.

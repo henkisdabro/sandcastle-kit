@@ -16,7 +16,8 @@ import { test } from "node:test";
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 const { gather, render } = await import("../src/report.ts");
-const { followUpsOf } = await import("../src/burndown.ts");
+const { saidOf } = await import("../src/burndown.ts");
+const { emptyReport } = await import("./fake-report.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 
 const OSC52 = "\x1b]52;c;QUJD\x07";
@@ -29,7 +30,7 @@ const CONTROL = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/;
 const OWN_COLOUR = /\x1b\[[0-9;]*m/g;
 
 test("a follow-up's title and evidence are stored with no escape sequence or control character", () => {
-  const [f] = followUpsOf(`<followup>Fix X ${OSC52}now${CLEAR} - src/a.ts:1 ${HOSTILE} breaks\x07</followup>\n`);
+  const [f] = saidOf([emptyReport({ followups: [`Fix X ${OSC52}now${CLEAR} - src/a.ts:1 ${HOSTILE} breaks\x07`] })]).followups;
   assert.equal(f.title, "Fix X now");
   assert.equal(f.evidence, "src/a.ts:1 x breaks");
   for (const s of [f.title, f.evidence]) assert.doesNotMatch(s, CONTROL);

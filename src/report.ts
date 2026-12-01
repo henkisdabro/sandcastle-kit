@@ -25,7 +25,7 @@ import { PEAK_CONTEXT_WARN, readPlanUsages } from "./usage.ts";
 import { LANDING, LANDING_GATES, rewroteLine } from "./gates.ts";
 import { handMergeCommand } from "./landing.ts";
 import { LANDING_HOLD, setupProblemWords } from "./ledger.ts";
-import { REWRITTEN_NOTE_START, STRAY_NOTE_START } from "./resolution.ts";
+import { NO_REPORT_NOTE_START, REWRITTEN_NOTE_START, STRAY_NOTE_START } from "./resolution.ts";
 import { isDocPath, isTestPath } from "./touches.ts";
 import { makeTracker, refOf, withOpenList } from "./tracker.ts";
 import { githubServerError, isSetupLine, OperatorError, sameExpansionFailure } from "./errors.ts";
@@ -135,6 +135,8 @@ export type Facts = {
   heldResolutions?: string[];
   /** Tickets whose recorded outcome (any run) is a branch the kit could not re-create on a rewritten base: its own commits are rebuilt on the base by hand, never merged as it stands (its old base is in the branch's history). */
   heldRewritten?: string[];
+  /** Tickets whose recorded outcome (any run) is a hold for a pass that returned no report (`noReportHold`): the branch is read, then the ticket requeued, never merged by hand (its unmet criteria are unknown). */
+  heldNoReport?: string[];
   keptWorktrees: { issue: string; path: string }[];
   /**
    * Every other worktree left under `.sandcastle/worktrees/`, from any earlier run: `merged` is `clean`'s own rule for its branch
@@ -166,7 +168,7 @@ export type Facts = {
   branchGone?: string[];
   /** Issues opened during the run (by anyone: agents share the person's `gh` token), carrying the triage label and still open (GitHub only). */
   filed?: { id: string; title: string }[];
-  /** What the agents' `<followup>` lines became (the run record's `followUps`): filed for triage, or only listed in a dry run. */
+  /** What the agents' `followups` items became (the run record's `followUps`): filed for triage, or only listed in a dry run. */
   followUps?: FiledFollowUp[];
   /** The run record's last stage and exit code: "base gates" with a non-zero exit is a run that never started anything. */
   stage?: string;
@@ -666,6 +668,8 @@ const gatherTurn = async (project: Project, run: any, probe: Probe, opened: Open
   const heldResolutions = Object.entries(recorded).filter(([, o]) => o.kind === "held" && o.text?.includes(STRAY_NOTE_START)).map(([id]) => id);
   // Likewise by its own wording (`rewrittenNote`): merged by hand, such a branch would bring back the commits the rewrite removed.
   const heldRewritten = Object.entries(recorded).filter(([, o]) => o.kind === "held" && o.text?.includes(REWRITTEN_NOTE_START)).map(([id]) => id);
+  // Likewise (`noReportHold`): its criteria are unknown, so a hand merge would land them unread; the next step is to read the branch and requeue.
+  const heldNoReport = Object.entries(recorded).filter(([, o]) => o.kind === "held" && o.text?.includes(NO_REPORT_NOTE_START)).map(([id]) => id);
 
   const timingsFile = join(root, ".sandcastle/logs/timings.jsonl");
   const timingsText = !earlier && existsSync(timingsFile) ? readFileSync(timingsFile, "utf8") : undefined;
@@ -712,6 +716,7 @@ const gatherTurn = async (project: Project, run: any, probe: Probe, opened: Open
     earlierUnmet,
     heldResolutions,
     heldRewritten,
+    heldNoReport,
     keptWorktrees: run.keptWorktrees ?? [],
     earlierKept: earlier ? undefined : earlierKeptWorktrees(project, run, tickets, live),
     gateRewrites: run.gateRewrites,
@@ -1028,7 +1033,7 @@ const owed = (f: Facts) => {
   // Merged with green gates, but the reviewer said no gate exercises the change. Only merged
   // tickets: a held or red one is already in front of a person, and a dry run merges nothing.
   const ungated = merged.filter((id) => f.tickets[id].ungated);
-  // Likewise merged, with a gap a reviewer named in prose and filed nowhere (no `<followup>`, no `<unmet>`).
+  // Likewise merged, with a gap a reviewer named in prose and filed nowhere (no `followups`, no `unmet` item).
   const gapped = merged.filter((id) => f.tickets[id].gap);
   // Held work a person has merged by hand: on the base already, so not theirs to merge or redo; the push closes it.
   const byHand = ids(["held", "stopped"]).filter((id) => f.mergedByHand?.includes(id));
@@ -1125,6 +1130,7 @@ const ticketLines = (f: Facts, o: Owed, carried: boolean): string[] => {
       const how = f.heldResolutions?.includes(id) ? `land: sandcastle land ${id}` : `merge: ${handMergeCommand(`agent/issue-${id}`, refOf(id), !!t.unmet)}`;
       // Its history holds the old base, which a merge or a plain log would show as the branch's own: only the commits since the fork are its work.
       if (f.heldRewritten?.includes(id)) return [`- ${name(id)} - ${why}${size}${unmet}`, `  review: git log -p --no-merges agent/issue-${id} ^${f.base} ^<old ${f.base}>   rebuild: git rebase --onto ${f.base} <old ${f.base}> agent/issue-${id}   (<old ${f.base}> is named above)`];
+      if (f.heldNoReport?.includes(id)) return [`- ${name(id)} - ${why}${size}${unmet}`, `  review: git log -p ${f.base}..agent/issue-${id}   then: sandcastle requeue ${id}`];
       return [`- ${name(id)} - ${why}${size}${unmet}`, `  review: git log -p ${f.base}..agent/issue-${id}   ${how}`];
     }),
     ...o.gone.map((id) => `- ${name(id)} - ${f.tickets[id].note ?? "held"} - its branch agent/issue-${id} is gone and no merge of it is on ${f.base}: do the work yourself, or put the ticket back (\`sandcastle requeue <ticket>\`) for a run to redo`),
@@ -1274,8 +1280,10 @@ const ticketSteps = (f: Facts, o: Owed, carried: boolean): string[] => {
   if (carried) next.push(...uncommittedSteps(o));
   const resolutions = o.heldWork.filter((id) => f.heldResolutions?.includes(id));
   const rewritten = o.heldWork.filter((id) => f.heldRewritten?.includes(id));
-  const merges = o.heldWork.length - resolutions.length - rewritten.length;
+  const unreported = o.heldWork.filter((id) => f.heldNoReport?.includes(id));
+  const merges = o.heldWork.length - resolutions.length - rewritten.length - unreported.length;
   if (merges) next.push(`Review and merge the ${merges} held branch(es) (commands above).`);
+  if (unreported.length) next.push(`Read the ${unreported.length} held branch(es) whose agent gave no report (commands above), then \`sandcastle requeue <ticket>\` for a run to go on: its unmet criteria are unknown, so a hand merge would land them unread.`);
   if (rewritten.length) next.push(`Rebuild the ${rewritten.length} held branch(es) on the rewritten ${f.base} (commands above), then \`sandcastle requeue <ticket>\` for a run to review and land ${rewritten.length === 1 ? "it" : "each"}.`);
   if (resolutions.length) next.push(`Check and land the ${resolutions.length} held conflict resolution(s) (commands above): \`sandcastle land <ticket>\` gates the merge.`);
   if (o.gone.length) next.push(`Decide ${list(o.gone)}: the branch is gone and nothing of it is on ${f.base}, so do the work yourself, or \`sandcastle requeue <ticket>\` for a run to redo it.`);
@@ -1636,7 +1644,7 @@ export const render = (f: Facts, plain = false): string => {
   // maintainer writes the entries from them.
   done.push(...changelogLines(merged.flatMap((id) => (f.tickets[id].changelog ?? []).map((line) => ({ id, line })))));
   const dropped = merged.filter((id) => f.tickets[id].changelogDropped);
-  // Never shown cut off: a tag too long, a list or holding a commit sha is an agent's message, not a line.
+  // Never shown cut off: an item too long, a list or holding a commit sha is an agent's message, not a line.
   for (const id of dropped) done.push(...droppedLines(refOf(id), f.tickets[id].changelogDropped!, f.tickets[id].changelogDroppedWhy));
   section(h("## ✅ Done", "## Done"), done);
 
@@ -1770,11 +1778,12 @@ export const render = (f: Facts, plain = false): string => {
   const earlier = f.earlierHeld ?? {};
   const isResolution = (b: string) => !!f.heldResolutions?.includes(b.replace(/^agent\/issue-/, ""));
   const isRewritten = (b: string) => !!f.heldRewritten?.includes(b.replace(/^agent\/issue-/, ""));
+  const isUnreported = (b: string) => !!f.heldNoReport?.includes(b.replace(/^agent\/issue-/, ""));
   // The landing hold's own text is the generic wording: said once, not again as the reason.
   const earlierWords = (b: string) =>
     isResolution(b)
       ? `its conflict resolution was held in an earlier run${earlier[b] ? `: ${earlier[b].replace(/^needs a human: /, "")}` : ""}`
-      : isRewritten(b)
+      : isRewritten(b) || isUnreported(b)
         ? `held in an earlier run${earlier[b] ? `: ${earlier[b].replace(/^needs a human: /, "")}` : ""}`
         : `held for a human merge in an earlier run${earlier[b] && earlier[b] !== LANDING_HOLD ? `: ${earlier[b]}` : ""}`;
   section(h("## 📤 Local state", "## Local state"), [
@@ -2043,9 +2052,9 @@ const parseRecord = (text: string): HistoryRecord | undefined => {
 /** The commit time (ISO) of a git ref, or undefined when the ref names no commit. */
 const commitTime = (root: string, ref: string) => git(["log", "-1", "--format=%cI", `${ref}^{commit}`], root) || undefined;
 
-// What the summary says of the changelog tags a ticket's agents gave that were left out. Each one `why` knows
-// (`changelogScan`) is told by its reason, a length drop with its length; the rest - an older record has a
-// count and no reasons - are one line, as before. Never shown cut off: a tag too long, a list or holding a
+// What the summary says of the changelog items a ticket's agents gave that were left out. Each one `why` knows
+// (`judgeChangelog`) is told by its reason, a length drop with its length; the rest - an older record has a
+// count and no reasons - are one line, as before. Never shown cut off: an item too long, a list or holding a
 // commit sha is an agent's message, not a line.
 const droppedLines = (ref: string, count: number, why: unknown): string[] => {
   const known = Array.isArray(why) ? why.filter((w): w is string => typeof w === "string").slice(0, count) : [];

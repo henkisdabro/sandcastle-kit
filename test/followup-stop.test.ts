@@ -1,4 +1,4 @@
-// A run that stops before its end still has its agents' `<followup>` lines: each is written to the run
+// A run that stops before its end still has its agents' `followups` items: each is written to the run
 // record (run.json's `followUps`, no `id`) as its agent's pass ends, so a crash or a safety stop has
 // them to list; the stop path files them unless writing to the tracker is unsafe, and then they stay
 // in the record as "file it by hand". A normal run files each once. A temp repo, scripted agent
@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { type Answer, answer, reporting } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -61,11 +62,17 @@ const repo = () => {
 const direct = async (fn: () => string) => fn();
 const anyPath = () => true;
 
-const IMPL = "Done.\n\n<followup>run-shards.sh leaves its background shards running on TERM - test/run-shards.sh:40 traps INT only</followup>\n<promise>COMPLETE</promise>\n";
+const IMPL = reporting({ followups: ["run-shards.sh leaves its background shards running on TERM - test/run-shards.sh:40 traps INT only"] }, "Done.\n");
 // The implementer's problem again, reworded, and a second one.
-const REVIEW =
-  "Reviewed.\n\n<followup>Run-shards.sh leaves its background  shards running on TERM - seen again in review</followup>\n" +
-  "<followup>full-check.sh Linux leg has no time limit - test/full-check.sh:88 runs docker with no timeout</followup>\n";
+const REVIEW = reporting(
+  {
+    followups: [
+      "Run-shards.sh leaves its background  shards running on TERM - seen again in review",
+      "full-check.sh Linux leg has no time limit - test/full-check.sh:88 runs docker with no timeout",
+    ],
+  },
+  "Reviewed.\n",
+);
 const SHARDS = "run-shards.sh leaves its background shards running on TERM";
 const LIMIT = "full-check.sh Linux leg has no time limit";
 
@@ -90,7 +97,7 @@ const run = (o: { dryRun?: boolean; seen?: Set<string>; create?: () => string } 
       return [kind, join(root, `.sandcastle/.run/${kind}.md`)];
     }),
   ) as Ctx["prompts"];
-  const open = async (branch: string, say: Record<string, string>): Promise<Box> => {
+  const open = async (branch: string, say: Record<string, Answer>): Promise<Box> => {
     const path = join(TMP, `wt${n++}`);
     git(root, "worktree", "add", "-q", "-b", branch, path, "main");
     return {
@@ -100,12 +107,12 @@ const run = (o: { dryRun?: boolean; seen?: Set<string>; create?: () => string } 
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const kind = (opts.name ?? "").split("-")[0];
         const before = git(path, "rev-parse", "HEAD");
         if (kind === "impl") commit(path, "work.txt", "work\n");
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
-        return { iterations: [], stdout: say[kind] ?? "", commits };
+        return { iterations: [], stdout: answer(opts.agent, say[kind]), commits };
       },
       close: async () => {
         git(root, "worktree", "remove", "--force", path);
@@ -114,7 +121,7 @@ const run = (o: { dryRun?: boolean; seen?: Set<string>; create?: () => string } 
     } as unknown as Box;
   };
   /** One ticket's pipeline, which hands each follow-up its agents say to the book. */
-  const pipelineSaying = async (id: string, say: Record<string, string>) => {
+  const pipelineSaying = async (id: string, say: Record<string, Answer>) => {
     const pipeline = createPipeline({
       project: { ...project, setup: [], generated: [], implement: {}, review: {}, repair: {} } as unknown as Ctx["project"],
       tracker: { ref: (t: string) => `#${t}`, agentsWrite: true, promptArgs: () => ({}), reopenedSince: () => false } as unknown as Ctx["tracker"],

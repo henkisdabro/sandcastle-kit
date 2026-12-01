@@ -15,6 +15,7 @@ import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
 import type { PlanUsage } from "../mod/hooks/run-record.ts";
 import type { Project } from "../src/config.ts";
+import { feedReport } from "./fake-report.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "sandcastle-usage-codex-"));
 process.env.XDG_CACHE_HOME = join(TMP, "cache");
@@ -131,7 +132,11 @@ const sandboxHome = (name: string, rollouts: { name: string; lines: string[]; mt
 };
 const session = (limits: unknown) => [JSON.stringify({ type: "session_meta", payload: { session_id: "x" } }), tokenCount(limits), JSON.stringify({ type: "event_msg", payload: { type: "task_complete" } })];
 
-const agent = (await crossReview("pass", async (a) => a))!;
+// The stand-in pass gives a report: a cross-review that returned none is skipped.
+const agent = (await crossReview("pass", async (a) => {
+  feedReport(a);
+  return a;
+}))!;
 const command = (agent.buildPrintCommand({ prompt: "review it", dangerouslySkipPermissions: true }) as { command: string; stdin: string }).command;
 
 /** What the sandbox would do: run the pass's command with `home` as the home directory, `exit` the code the fake `codex` ends with. */

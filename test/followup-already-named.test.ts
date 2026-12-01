@@ -1,6 +1,6 @@
 // The follow-ups already named from a ticket: shown to its agents so they do not name them again, and met by the
-// run's follow-up book when a later run's agent does. A review was never shown the implementer's `<followup>`
-// lines, and a later `sandcastle run` knew nothing of what an earlier one filed. A temp repo, a pipeline over
+// run's follow-up book when a later run's agent does. A review was never shown the implementer's `followups`
+// items, and a later `sandcastle run` knew nothing of what an earlier one filed. A temp repo, a pipeline over
 // faked ports (as test/pipeline.test.ts), a fake tracker and a history.jsonl fixture; no Docker, model or network.
 //
 //   pnpm test:file test/followup-already-named.test.ts
@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer, reporting } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -73,7 +74,7 @@ const harness = (opts: { history?: boolean } = {}) => {
     }),
   ) as Ctx["prompts"];
   const passes: { name: string; args: Record<string, string> }[] = [];
-  const agents: Record<string, (worktree: string) => string | void> = {};
+  const agents: Record<string, (worktree: string) => Answer> = {};
   const gates: GateRun[] = [];
   const bookRecord: unknown[] = [];
   const book = createFollowUpBook(
@@ -99,12 +100,12 @@ const harness = (opts: { history?: boolean } = {}) => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (o: { name?: string; promptArgs?: Record<string, string> }) => {
+      run: async (o: { agent?: unknown; name?: string; promptArgs?: Record<string, string> }) => {
         const name = o.name ?? "";
         const kind = name.split("-")[0];
         passes.push({ name, args: o.promptArgs ?? {} });
         const before = git(path, "rev-parse", "HEAD");
-        const stdout = agents[kind]?.(path) ?? "";
+        const stdout = answer(o.agent, agents[kind]?.(path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
         return { iterations: [], stdout, commits };
       },
@@ -151,14 +152,14 @@ const harness = (opts: { history?: boolean } = {}) => {
   return { agents, gates, passes, attempt };
 };
 
-const implementing = (say: string) => (wt: string) => {
+const implementing = (say: Answer) => (wt: string) => {
   commit(wt, "a.txt", "a\n");
   return say;
 };
 
 test("the review is shown the follow-up the implementer named, and only that ticket's", async () => {
   const h = harness();
-  h.agents.impl = implementing(`<followup>${NAMED} - evidence</followup>`);
+  h.agents.impl = implementing(reporting({ followups: [`${NAMED} - evidence`] }));
   h.agents.review = () => "All criteria met.";
   h.gates.push(GREEN);
   await h.attempt();
@@ -188,7 +189,7 @@ test("the implement pass of a ticket an earlier run filed a follow-up from is sh
   assert.equal(
     shown,
     "# Follow-ups already named from this ticket\n\n" +
-      "These problems outside this ticket are filed already, or will be when this run lands. Do not give a `<followup>` line for any of them again, in any wording; a problem not on this list gets its own line.\n\n" +
+      "These problems outside this ticket are filed already, or will be when this run lands. Do not give a `followups` item for any of them again, in any wording; a problem not on this list gets its own item.\n\n" +
       `- #41 ${FILED}\n\n`,
     "neither the unfiled, the failed, the dry run's, nor another ticket's",
   );

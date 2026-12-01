@@ -9,15 +9,17 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { emptyReport } from "./fake-report.ts";
 
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { addChangelog } = await import("../src/burndown.ts");
+const { addChangelog, saidOf } = await import("../src/burndown.ts");
 const { renderPrompts } = await import("../src/run.ts");
 const { makeTracker } = await import("../src/tracker.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 
-const tag = (...lines: string[]) => lines.map((l) => `<changelog>${l}</changelog>`).join("\n");
+/** What a pass whose report has these `changelog` items gave (`saidOf`). */
+const tag = (...lines: string[]) => saidOf([emptyReport({ changelog: lines })]).changelog;
 
 test("a reviewer's rewording of the implementer's line shows once, however few words they share", () => {
   const lines: string[] = [];
@@ -40,10 +42,10 @@ test("a later pass's distinct change that shares words is kept, with the restate
   assert.deepEqual(lines, ["Fixed: the report drops a line", "Fixed: the report drops a header"]);
 });
 
-test("a pass that gives no line, or only dropped tags, leaves the earlier set standing", () => {
+test("a pass that gives no line, or only dropped items, leaves the earlier set standing", () => {
   const lines: string[] = [];
   addChangelog(lines, tag("Added: a thing"));
-  assert.equal(addChangelog(lines, "No change.\n<changelog>...</changelog>"), 0);
+  assert.equal(addChangelog(lines, tag("...")), 0);
   assert.equal(addChangelog(lines, tag("Fixed: a commit 3f2a9c1d in it")), 1);
   assert.deepEqual(lines, ["Added: a thing"]);
 });

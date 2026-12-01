@@ -1,5 +1,5 @@
 // Lessons from agent sessions, held in the files the agents read. A reviewer committed a deadlock fix
-// with only an `<ungated>` line; implementers made a waiting ticket keep its sandbox slot while it
+// with only an `ungated` item; implementers made a waiting ticket keep its sandbox slot while it
 // waited on something that needed another; and a mutation check chained its restore after a test
 // that hung, went to the background with it, and a `pkill -f` on the test's path killed the agent's
 // own shell, leaving the worktree reverted. No model calls.
@@ -32,7 +32,7 @@ test("every agent that may run a test without its change limits the run, restore
 test("a fix the reviewer commits is proved by a test, not by an ungated line", () => {
   const p = read("prompts", "review.md");
   assert.match(p, /A fix you commit is proved by a test, the same rule as the implementer's\./);
-  assert.match(p, /An `<ungated>` line is not that proof/);
+  assert.match(p, /An `ungated` item is not that proof/);
 });
 
 test("the pool section forbids waiting, with a slot held, on anything that needs another slot", () => {
