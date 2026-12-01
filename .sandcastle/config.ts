@@ -61,7 +61,7 @@ export default {
 
   rules: ".sandcastle/rules.md",
 
-  // rules.md keeps agents out of CHANGELOG.md: they give each line in a <changelog> tag instead,
+  // rules.md keeps agents out of CHANGELOG.md: they give each line in their report's `changelog` field,
   // and the closing summary lists the lines of the tickets that merged.
   changelog: true,
 
