@@ -3511,8 +3511,11 @@ the command; the mount keeps a copy where a pass can read it, and no image rebui
 strict mode is the dialect: every object has `additionalProperties: false` and `required` naming every
 property, with the keywords `type`, `properties`, `required`, `additionalProperties`, `items`, `enum` and
 `description` only (`test/report-schema.test.ts` checks it). It covers what a pass's outcome comes from -
-the signal, `unmet`, `changelog`, `followups`, `ungated` - and nothing else; its field descriptions carry the rules the prompts' asks do (`unmet` left empty only when every criterion is met, `who: "person"` for what only a person can finish, an empty `changelog` is none, an `Upgrading:` line is its own item, never a follow-up for code the branch adds). Claude Code returns the
-validated object as `structured_output` on the stream's `result` line, which the library's parser drops, so
+the signal, `unmet`, `changelog`, `followups`, `ungated` - and nothing else.
+Its field descriptions carry the rules the prompts' asks do: `unmet` left empty only when every
+criterion is met, `who: "person"` for what only a person can finish, an empty `changelog` is none, an
+`Upgrading:` line is its own item, never a follow-up for code the branch adds.
+Claude Code returns the validated object as `structured_output` on the stream's `result` line, which the library's parser drops, so
 `reportCapture` keeps it with the timing of the signal and the result line.
 
 The Codex cross-review takes the same file (#822). `codexAgent` appends

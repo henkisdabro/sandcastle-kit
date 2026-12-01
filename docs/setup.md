@@ -140,7 +140,7 @@ for finished), and the closing summary lists it under Needs you as `merged, part
 While the ticket is still queued, the summary lists it under Runnable now and the next run picks up
 the remainder (an autonomy level 2 or above, or `drain`, re-runs it too, and `drain` stops if the
 same ticket is left partly done twice running).
-When the agent's `unmet` item says the remainder needs a person (`who: "person"`) (a decision, a deploy, access), no
+When the agent's `unmet` item says the remainder needs a person (`who: "person"`: a decision, a deploy, access), no
 run is promised: the summary and the ticket comment suggest moving the ticket to the hold label.
 The status view shows such a ticket as merged and counts it under merged, not needs you; it says so
 in its note.

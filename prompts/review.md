@@ -135,8 +135,8 @@ available here.
 
 # Finishing
 
-Your last step is the structured report your tools ask for (the harness gives you a tool for it; the
-schema is `report.schema.json`). Its fields are named below. A pass that ends with no valid report holds the
+Your last step is the structured report the harness asks for (through a tool it gives you, or, where it
+gives none, as your final message in the schema's shape; the schema is `report.schema.json`). Its fields are named below. A pass that ends with no valid report holds the
 ticket for a person, so always give it. Keep your final message short, about 20 lines beside the report: what you found and what
 you changed. Never paste whole files, logs or rendered output into it.
 
