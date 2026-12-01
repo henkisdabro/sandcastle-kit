@@ -163,15 +163,15 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@ai-hero/sandcastle@0.14.1': ec993e56493182476dcdb26b2c1a4843e73a22b2843b9afd5f58cb9cb696fc14
+  '@ai-hero/sandcastle@0.15.0': 935c883f36028d120264a9905c148893f9ebb7ee0a13c74c12fb88c2e4a20490
 
 importers:
 
   .:
     dependencies:
       '@ai-hero/sandcastle':
-        specifier: 0.14.1
-        version: 0.14.1(patch_hash=ec993e56493182476dcdb26b2c1a4843e73a22b2843b9afd5f58cb9cb696fc14)
+        specifier: 0.15.0
+        version: 0.15.0(patch_hash=935c883f36028d120264a9905c148893f9ebb7ee0a13c74c12fb88c2e4a20490)
     devDependencies:
       '@types/node':
         specifier: ^24.19.2
@@ -185,8 +185,8 @@ importers:
 
 packages:
 
-  '@ai-hero/sandcastle@0.14.1':
-    resolution: {integrity: sha512-csoQifVKr5W31+fQ+j+PTfhp0RAYP17GEh0Tl6MtDqp5cB4iZ8FJx6Fxys/UYpW+5oIdjEs99BlzdF6K2A/ekQ==}
+  '@ai-hero/sandcastle@0.15.0':
+    resolution: {integrity: sha512-ww7vDm6K7iZVIo0pMx3dnkoMsqDxCtp0Rd165NAVhTTnfJbto7k1YDudihKPvfP5aIk3b9sX488EhkKVuXm4iA==}
     hasBin: true
     peerDependencies:
       '@daytona/sdk': '>=0.164.0 <1.0.0'
@@ -497,7 +497,7 @@ packages:
 
 snapshots:
 
-  '@ai-hero/sandcastle@0.14.1(patch_hash=ec993e56493182476dcdb26b2c1a4843e73a22b2843b9afd5f58cb9cb696fc14)':
+  '@ai-hero/sandcastle@0.15.0(patch_hash=935c883f36028d120264a9905c148893f9ebb7ee0a13c74c12fb88c2e4a20490)':
     dependencies:
       '@clack/prompts': 1.8.1
       '@standard-schema/spec': 1.1.0

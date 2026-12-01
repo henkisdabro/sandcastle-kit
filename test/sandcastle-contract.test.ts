@@ -1,6 +1,6 @@
 // What the kit relies on in the installed @ai-hero/sandcastle, read from its `dist` (and its own claudeCode), so a bump
 // fails here, by name, where behaviour moved - not as every Claude pass failing at once in a run. Each failure message
-// says what changed and what in the kit to look at. Holds Sandcastle 0.14.1, which dropped the command's ` -p -` tail
+// says what changed and what in the kit to look at. Holds the pinned Sandcastle; 0.14.1 dropped the command's ` -p -` tail
 // (upstream 7fdca8c6), rejects an open on a failed ready hook (upstream eb8c793b) and reports a signal-killed command
 // as a failure (upstream 676c8c5f, 66eb8f1f). No Docker, no model.
 //
@@ -99,4 +99,16 @@ test("the docker sandbox's exec reports the command's own exit status, and a sig
   assert.match(dockerChunk, /shellArgsReportingExit\(command\)/, `Sandcastle ${pkg.version}: docker's exec no longer wraps the command to report its exit; ${look}`);
   assert.match(all, /cliCode === null \|\| cliCode === 0 \? 1/, `Sandcastle ${pkg.version} changed how exec reports a command with no exit status; ${look}`);
   assert.match(all, /stderr: stderr\.slice\(0, match\.index\)/, `Sandcastle ${pkg.version} no longer strips its exit line from stderr; ${look}`);
+});
+
+test("a worktree folder another branch holds is refused, not reused for the wrong branch (0.14.2)", () => {
+  // addWorktree (src/guard.ts) adds nothing when the folder is taken and leaves the words to Sandcastle: before 0.14.2
+  // a run on `feature-x` silently reused `feature/x`'s worktree and committed there.
+  const reuse = /var addOrReuseBranchWorktree = \([\s\S]*?\n\}\);/.exec(all)?.[0];
+  assert.ok(reuse, `Sandcastle ${pkg.version}: addOrReuseBranchWorktree is gone - check addWorktree (src/guard.ts) and the patch's reuse hunk, then update this test`);
+  assert.match(
+    reuse,
+    /if \(holder !== null && holder !== branch\) \{\s*return yield\* folderTakenError\(/,
+    `Sandcastle ${pkg.version} no longer refuses a worktree folder held by another branch before reusing it - addWorktree (src/guard.ts) relies on that refusal`,
+  );
 });

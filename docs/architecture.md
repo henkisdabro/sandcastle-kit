@@ -1825,7 +1825,7 @@ A change to the base or an agent branch since that reading stops the open too, a
 check. `test/guard-before-open.test.ts` plants a smudge filter and its attribute between two opens
 at each site and holds that the second open never happens and the filter never runs.
 
-**`@ai-hero/sandcastle` is a patched dependency** (`patches/@ai-hero__sandcastle@0.14.1.patch`,
+**`@ai-hero/sandcastle` is a patched dependency** (`patches/@ai-hero__sandcastle@0.15.0.patch`,
 `patchedDependencies` in `pnpm-workspace.yaml`): the kit adds each ticket's worktree itself, under
 the host-git mutex, so Sandcastle's `create` always takes its reuse path, which unpatched ends in
 `fastForwardFromOrigin` - a host `git fetch origin <branch>` and an `--ff-only` merge outside the
@@ -1852,7 +1852,7 @@ does for the origin refresh; `test/sandbox-open-serialised.test.ts` drives the k
 The patch also raises `PROMPT_EXPANSION_TIMEOUT_MS` from 30 s to 120 s, so `gh-retry.sh`'s waits can
 ride out a GitHub 5xx that lasts a minute; `test/gh-retry.test.ts` holds the constant above the
 script's waits.
-On 0.14.1 the first change replaces the else arm of a ternary in `reuseCollidingWorktree`, which
+On 0.15.0 the first change replaces the else arm of a ternary in `reuseCollidingWorktree`, which
 `create` reaches through `addOrReuseBranchWorktree` (`dirty ? warn : fastForwardFromOrigin(...)`
 becomes `dirty ? warn : Effect_exports.void`), and the `pruneStale` call goes from
 `setUpWorktreeSandbox`, which `createSandbox` opens with.
@@ -1917,9 +1917,14 @@ the repository defines, and it mounts `config.worktree` read-only too, in the co
 every record under `worktrees/`, creating an empty one where there is none at each sandbox open.
 The kit's checks therefore read an empty regular `config.worktree` as absent (`configWorktreeAt`,
 `src/guard.ts`): it sets nothing, and one that holds a key still stops the run.
+From 0.14.2 it also mounts read-only the common directory's own `commondir` (creating it on the
+host, holding `.`, at each open) and each record's `commondir` and `gitdir` that exist when the
+sandbox opens; a record git adds after that open stays writable from that sandbox, so the kit's
+record checks still cover it.
 None of it replaces the kit's guard: a host-side rewrite of `.git/config` by rename may detach the
-read-only mount in a live container, the rest of `.git` (refs, objects, `modules/`, the person's own
-worktree records) stays writable, and the kit's own host git runs outside Sandcastle's hardening.
+read-only mount in a live container, the rest of `.git` (refs, objects, `modules/`, the rest of
+each worktree record, and any record added after the open) stays writable, and the kit's own host
+git runs outside Sandcastle's hardening.
 The fingerprint, the start record, the branch backup and the worktree-record checks stay as they are.
 What the read-only files cost a project: a setup step that installs hooks or writes repo config
 fails or installs nothing (`hooksMissingWarning`, `src/gates.ts`, warns at the base check).

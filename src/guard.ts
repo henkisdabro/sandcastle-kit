@@ -1421,7 +1421,8 @@ export const addWorktree = async (project: Project, branch: string, limitMs = wo
       const lines = entry.split("\n");
       return lines.includes(`branch refs/heads/${branch}`) || lines.some((l) => l.startsWith("worktree ") && slash(l.slice("worktree ".length).trim()) === slash(path));
     });
-  // Sandcastle's own words for a branch checked out elsewhere, or a worktree in the way, are the ones the caller sees.
+  // Sandcastle's own words for a branch checked out elsewhere, or a worktree in the way, are the ones the caller sees
+  // (its refusal of a folder another branch holds: test/sandcastle-contract.test.ts).
   if (taken) return;
   mkdirSync(dir, { recursive: true });
   const flags = ["-c", "branch.autoSetupMerge=false", "-c", "push.autoSetupRemote=false"];

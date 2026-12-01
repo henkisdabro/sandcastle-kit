@@ -84,10 +84,12 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   That includes hooks defined in git config (`hook.<name>.command`, git 2.54+), which
   `core.hooksPath` does not reach: the host's git turns each one off, by event and by name.
 - 🔏 **Read-only git control files.** Sandcastle mounts `.git/config`, `.git/hooks/`, `.git/info/`,
-  every `config.worktree` (the main worktree's and each record's under `.git/worktrees/`), the
-  sandbox worktree's `.git` file and its record's `commondir` read-only in every container, and
-  creates `.git/hooks/`, `.git/info/` and each `config.worktree` on your machine when they are
-  missing, to mount them (the kit reads an empty `.git/hooks/` or `config.worktree` as none).
+  every `config.worktree` (the main worktree's and each record's under `.git/worktrees/`),
+  `.git/commondir`, each record's `commondir` and `gitdir` that exist when the sandbox opens, and
+  the sandbox worktree's `.git` file read-only in every container, and creates `.git/hooks/`,
+  `.git/info/`, each `config.worktree` and a `.git/commondir` holding `.` on your machine when
+  they are missing, to mount them (the kit reads an empty `.git/hooks/` or `config.worktree` as
+  none).
   So in a sandbox `git config` without `--global` fails (`--worktree` too, and so `git
   sparse-checkout`), and a setup step that installs hooks or
   writes repo config (`husky`, `pre-commit install`, `lefthook install`, `git lfs install --local`)
