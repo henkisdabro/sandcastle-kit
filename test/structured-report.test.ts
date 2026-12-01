@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createBindMountSandboxProvider, createSandbox } from "@ai-hero/sandcastle";
+import { feedReport } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // Read at import: the codex provider exists only with CROSS_REVIEW=1, and the project's config is the temp one.
@@ -328,7 +329,11 @@ test("a missing report returned as a value is one pass, and the caller decides",
 
 /** The kit's own codex provider (CROSS_REVIEW=1), as `crossReview` hands it to a pass. */
 const codexAgent = async () => {
-  const agent = await crossReview("T-1", async (a) => a);
+  // A cross-review whose pass returned no report is skipped, so the stand-in pass gives one.
+  const agent = await crossReview("T-1", async (a) => {
+    feedReport(a);
+    return a;
+  });
   assert.ok(agent, "CROSS_REVIEW=1 builds the codex provider");
   return agent;
 };
@@ -411,11 +416,13 @@ test("a cross-review that throws after its pass is swallowed, finding and all; o
       }),
     );
     assert.equal(thrown.result, undefined, "crossReview returns nothing: the finding the pass produced is gone");
-    assert.ok(thrown.lines.some((l) => /cross-review failed with the report schema on \(report failed the schema check\); continuing without it/.test(l)));
+    assert.ok(thrown.lines.some((l) => /cross-review failed \(report failed the schema check\); continuing without it/.test(l)));
 
     const returned = await silent(() =>
-      crossReview("T-1", async () => {
+      crossReview("T-1", async (given) => {
         const r = await passOf(fake, agent);
+        // This file's stand-in report predates the kit's schema: the cross-review's own agent is given a valid one, as a returned cross-review needs.
+        feedReport(given);
         return { ok: false as const, report: JSON.parse(r.stdout) as typeof finding };
       }),
     );

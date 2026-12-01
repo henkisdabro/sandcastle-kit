@@ -257,6 +257,16 @@ Declining is not skipping: every step still runs its check, and only the asking 
        user agrees to, then `sandcastle gates`: a gate gone red for a missing key shows
        `# withheld from the gates ...` in its log. No other key, or every one already listed:
        nothing to do.
+   26. **Rules that ask for tags the kit no longer reads** (**`report-fields`**). A pass's outcome
+       comes from the schema report it returns, so an own-line `<unmet>`, `<changelog>`,
+       `<followup>` or `<ungated>` in an agent's message changes nothing, and `REPORT_SCHEMA` has
+       gone. If the project's `.sandcastle/rules.md` (and the file `rules` in
+       `.sandcastle/config.ts` names, when it is another) mentions one of those four tags, show the
+       lines and offer to reword each to the report's field: `unmet` (an item with `who: "person"`
+       for what only a person can finish), `changelog`, `followups` (`title - one line of evidence`)
+       or `ungated`. A rule about `<promise>`, `<verdict>`, `<stray>`, `<report>` or `<blocked>`
+       stays. If `.sandcastle/.env` or the shell profile sets `REPORT_SCHEMA`, offer to remove it.
+       No such mention, no such variable: nothing to do. Safe to run again.
 4. **Record and commit.** Run `sandcastle updated` in the project, so doctor and runs stop
    listing these notes (it writes only `.sandcastle/.run/`, gitignored). Add `--declined
    <key>[,<key>...]` with the keys of the proposals the user declined this time (`sandcastle updated

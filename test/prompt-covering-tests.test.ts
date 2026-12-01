@@ -2,7 +2,7 @@
 // imports the changed module; repo-wide ratchet tests that count every script) and followed a
 // project's "run the full suite before you commit" rule inside a sandbox, where the orchestrator's
 // gates do that. The implement prompt now says how to find the covering tests, whose job the full
-// suite is, and that a person's step is an `<unmet who="person">` line even when the ticket says so.
+// suite is, and that a person's step is a `who: "person"` item of `unmet` even when the ticket says so.
 // No model calls.
 //
 //   pnpm test:file test/prompt-covering-tests.test.ts
@@ -31,8 +31,8 @@ test("a project's run-the-full-suite instruction is the gates' job inside a sand
   );
 });
 
-test("a step left for a person is an unmet who=person line even when the ticket says so", () => {
-  assert.match(prompt, /A step only a person can do is an `<unmet who="person">` line even when the ticket already says so/);
+test("a step left for a person is an unmet who=person item even when the ticket says so", () => {
+  assert.match(prompt, /A step only a person can do is a `who: "person"` item even when the ticket already says so/);
 });
 
 test("the prompt stays generic: no project script names", () => {

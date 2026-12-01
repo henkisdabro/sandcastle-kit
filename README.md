@@ -88,7 +88,7 @@ quick start says why), never required.
 | **Sandbox** | A throwaway Docker container in which one agent works on one ticket, on its own git branch, so it cannot touch your machine or other tickets. |
 | **Base branch** | The branch (usually `main`) that green work is merged into, locally. Nothing is pushed. |
 | **`ready-for-human`** | Added by the kit when a change is risky or a ticket cannot be finished unattended. It takes the ticket out of the queue until you look. (Earlier versions called it `needs-human`; a ticket carrying that is still held.) |
-| **`needs-triage`** | Put by the kit on the follow-up tickets it files from the agents' `<followup>` lines (a label on GitHub, a `Status:` in ticket files). Never queued by itself: the closing summary lists them for you to triage. |
+| **`needs-triage`** | Put by the kit on the follow-up tickets it files from the agents' reports' `followups` (a label on GitHub, a `Status:` in ticket files). Never queued by itself: the closing summary lists them for you to triage. |
 
 </details>
 
@@ -212,7 +212,7 @@ A run starts in a project, on its base branch, with a clean tree:
 4. **Landing** - a green branch merges into the local base branch and its ticket closes; one that changes hooks (hook-runner config included), CI, install scripts, agent settings, package-manager or editor config, a root dotfile the kit does not recognise or a protected path waits for a person.
 5. **The end** - the merged base is gated once more, and the closing summary says what merged, what is red and what needs you. Nothing is pushed.
 
-Each agent pass ends in a report checked against a schema (the signal, the unmet criteria, the changelog lines, the follow-ups), which the kit reads in place of tags in the agent's prose; a pass whose report did not come is read from its tags as before. `REPORT_SCHEMA=0` turns the report off for one release ([configuration](docs/configuration.md)).
+Each agent pass ends in a report checked against a schema (the signal, the unmet criteria, the changelog lines, the follow-ups, the check-by-hand notes), which is the only place the kit reads a pass's outcome from. An implement pass with commits, or a review, that returns without a valid report holds its ticket for a person (its unmet criteria are unknown): read the branch, then `sandcastle requeue <ticket>` ([troubleshooting](docs/troubleshooting.md)).
 
 A green gate run proves only that the configured gate commands passed on that branch - no more than those commands check. Whether the change does what the ticket asked is the review agent's job, which is why every branch is reviewed before it is gated.
 

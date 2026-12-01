@@ -133,14 +133,14 @@ and the merged base is gated again at the end of the run unless those gates alre
 ### 🧩 A criterion left undone
 
 Every acceptance criterion a ticket lists is in scope, and so is a regression the branch causes.
-An agent that knowingly leaves a criterion undone says so in an `<unmet>` line of its final message.
+An agent that knowingly leaves a criterion undone says so in the `unmet` field of its report.
 The branch still lands if its gates are green, but the ticket stays open with a comment naming the
 criterion (its merge says `part of` the ticket, not `closes` it, so the next run does not take it
 for finished), and the closing summary lists it under Needs you as `merged, partly done`.
 While the ticket is still queued, the summary lists it under Runnable now and the next run picks up
 the remainder (an autonomy level 2 or above, or `drain`, re-runs it too, and `drain` stops if the
 same ticket is left partly done twice running).
-When the agent's `<unmet>` line says the remainder needs a person (a decision, a deploy, access), no
+When the agent's `unmet` item says the remainder needs a person (`who: "person"`) (a decision, a deploy, access), no
 run is promised: the summary and the ticket comment suggest moving the ticket to the hold label.
 The status view shows such a ticket as merged and counts it under merged, not needs you; it says so
 in its note.
@@ -150,8 +150,8 @@ the same way: `part of` the ticket, left open with the criterion commented.
 ### 🧩 A problem outside the ticket
 
 An agent that finds a problem outside its ticket - implementer, reviewer or repair - fixes nothing
-for it and files nothing itself: it ends its final message with a
-`<followup>title - one line of evidence</followup>` line.
+for it and files nothing itself: it gives an item of its report's `followups` field,
+`title - one line of evidence`.
 Once the run has landed, the kit files each as a new ticket through the project's tracker, with the
 triage label (or ticket-file status) of the `needs-triage` role, and a body naming the source ticket
 and the phase; a title already filed in the run is filed once, and a follow-up that names the same
@@ -164,8 +164,8 @@ or that names one when the other does not, when the titles share three), and so 
 `logs/history.jsonl` (an issue the tracker says is closed is left out, so a new problem in its file
 is filed, not a comment on it), matches by the same title or the same place rules, and shows an
 agent the list as "Follow-ups already named from this ticket" (the issues earlier runs filed from it
-and the lines its earlier passes named, the review's implementer's among them), so the review does
-not restate the implementer's lines.
+and the items its earlier passes named, the review's implementer's among them), so the review does
+not restate the implementer's items.
 Follow-ups from repair passes that name the same failing test (one of the red run's tests the
 pass was given, found in the follow-up's title or evidence) are one issue, whichever tickets they
 came from: the first is filed, the others are comments on it naming their ticket.
@@ -173,7 +173,7 @@ A dry run lists them all.
 Every agent is also shown the run's other tickets (ref and title) and the follow-ups other tickets'
 agents have named so far this run, as "Other tickets in this run" and "Named by other tickets this
 run" (each left out when empty): a problem one of them covers is that ticket's work or filed
-already, so it gets no line.
+already, so it gets no item.
 The kit compares nothing across tickets itself; the agent judges.
 A ticket file goes beside its source ticket's.
 The closing summary lists each under Needs you, in its `To triage` group, as `filed for triage`.
@@ -184,7 +184,7 @@ record as they arrive, and files them as it stops, so the summary lists them; af
 as one to file by hand.
 
 A reviewer that names a known gap in prose ("left alone", "remains", "a gap", "not fixed") and ends
-its message with neither a `<followup>` nor an `<unmet>` line has lost it, so the kit reads each
+its report with neither a `followups` nor an `unmet` item has lost it, so the kit reads each
 review's message for such a sentence (not one that says nothing is left, such as "nothing remains",
 and not text in double quotes or backticks) and, for a merged ticket, gives the sentence a line of
 its own: `Worth a glance - the reviewer's prose may name a gap`.
