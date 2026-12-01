@@ -1,5 +1,5 @@
 // A branch carried into a later run lands land-only, with no reviewer to say again what no gate
-// exercises: its head record carries the `<ungated>` line and the prose gap, or the "check by hand"
+// exercises: its head record carries the `ungated` items and the prose gap, or the "check by hand"
 // note of the closing summary loses them. The pipeline (`createPipeline`, src/burndown.ts) is driven
 // through its ports: a temp repo, a host worktree for the sandbox and scripted agents and gate runs.
 // No Docker, model, gh or network.
@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer, reporting, unmetItems } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -49,7 +50,7 @@ const ISSUE = { id: ID, title: "seven", body: "" } as Parameters<ReturnType<type
 const GREEN: GateRun = { gates: [{ name: "test", pass: true }], failures: [] };
 
 /** What an agent does in the sandbox's worktree, by its pass: `impl`, `review`, `repair` or `resolve`. Returns its final message. */
-type Agent = (worktree: string) => string | void;
+type Agent = (worktree: string) => Answer;
 
 /**
  * A project in a temp repo and a pipeline over it, with every port faked. `events` is each agent pass
@@ -91,13 +92,13 @@ const harness = () => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string; promptArgs?: Record<string, string> }) => {
+      run: async (opts: { agent?: unknown; name?: string; promptArgs?: Record<string, string> }) => {
         const name = opts.name ?? "";
         const kind = name.split("-")[0];
         events.push(kind);
         passes.push({ name, args: opts.promptArgs ?? {} });
         const before = git(path, "rev-parse", "HEAD");
-        const stdout = agents[kind]?.(path) ?? "";
+        const stdout = answer(opts.agent, agents[kind]?.(path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
         return { iterations: [], stdout, commits };
       },
@@ -187,7 +188,7 @@ const harness = () => {
 };
 
 /** An implementer that commits `file`, saying `say`. */
-const implementing = (file: string, say = "", text = `${file}\n`): Agent => (wt) => {
+const implementing = (file: string, say: Answer = "", text = `${file}\n`): Agent => (wt) => {
   commit(wt, file, text);
   return say;
 };
@@ -197,7 +198,7 @@ const SAID = "On the deployed site, step every journey and watch the console.";
 test("a branch carried into a later run lands land-only and still reports its earlier review's check-by-hand note", async () => {
   const h = harness();
   h.agents.impl = implementing("a.txt");
-  h.agents.review = () => `<ungated>${SAID}</ungated>`;
+  h.agents.review = () => reporting({ ungated: [SAID] });
   h.gates.push(GREEN);
   const first = await h.attempt();
   assert.equal(first.ungated, SAID);
@@ -230,7 +231,7 @@ test("a carried branch also keeps a gap its reviewer described in prose", async 
 test("a later full review that has nothing for a person to check drops the earlier note", async () => {
   const h = harness();
   h.agents.impl = implementing("a.txt");
-  h.agents.review = () => `<ungated>${SAID}</ungated>`;
+  h.agents.review = () => reporting({ ungated: [SAID] });
   h.gates.push(GREEN);
   await h.attempt();
   h.onBranch("note.txt", "a person's commit\n");

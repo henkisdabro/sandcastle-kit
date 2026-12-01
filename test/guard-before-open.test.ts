@@ -17,6 +17,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
+import { feedReport } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 import { FAKE_DOCKER_HEAD } from "./fake-docker-exec.ts";
 
@@ -199,10 +200,11 @@ const harness = (o: { afterCut?: (root: string) => void; whileParked?: (root: st
     return {
       worktreePath: path,
       exec: execIn(path),
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { agent?: unknown; name?: string }) => {
         const before = git(path, "rev-parse", "HEAD");
         if ((opts.name ?? "").startsWith("impl")) commit(path, "seven.txt", "seven\n");
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
+        feedReport(opts.agent);
         return { iterations: [], stdout: "", commits };
       },
       close: async () => sandcastleClose(root, path),

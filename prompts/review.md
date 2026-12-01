@@ -55,7 +55,7 @@ Read the diff a few files at a time (`git diff {{TARGET_BRANCH}}...HEAD -- <path
    skips it, and with it any release-age cooldown the project sets. Remove one the ticket does not
    need; switch one from outside the registry to the registry's release where there is one; if the
    ticket needs one only published elsewhere, keep it and name the package and its source in an
-   `<ungated>` line, so a person checks it.
+   `ungated` item of your report, so a person checks it.
 4. **Does it contradict a settled decision** recorded in the repo (see the project rules)?
 5. **Repo conventions**, from the repo's agent instructions (`CLAUDE.md`, `AGENTS.md`).
 6. **Docs left describing the old behaviour.** If the diff changes what the project does, grep its
@@ -85,21 +85,21 @@ command line can match a command rule of the project's permissions and be refuse
 
 Constraints:
 
-- **Do not expand scope.** If you find a real problem outside this ticket, give it a `<followup>` line (see
+- **Do not expand scope.** If you find a real problem outside this ticket, give it a `followups` item (see
   "Finishing") rather than fixing it here. A side effect of this branch outside the ticket (an
   estimate, a width, a message it changes) is a regression it causes (item 1): fix it here. A
-  `<followup>` is for a problem the branch did not cause.
-- **A problem named only in prose is lost.** The closing summary carries the tagged lines of your
-  final message, not its prose, so a "not fixed (minor)" or a "this probably needs an Upgrading note"
+  `followups` is for a problem the branch did not cause.
+- **A problem named only in prose is lost.** The closing summary carries the fields of your
+  report, not the prose of your final message, so a "not fixed (minor)" or a "this probably needs an Upgrading note"
   that you write there and do nothing else about is never seen. Each problem you find ends one of
   three ways: fixed (if it is in scope - and a missing changelog or Upgrading note for this change
-  is), filed as a new ticket through a `<followup>` line (if it is not), or, for an acceptance criterion you cannot do,
-  left as an `<unmet>` line under "Finishing".
+  is), filed as a new ticket through a `followups` item (if it is not), or, for an acceptance criterion you cannot do,
+  left as an `unmet` item under "Finishing".
 - **A fix you commit is proved by a test, the same rule as the implementer's.** A bug you fix or a
   behaviour you change gets a test that fails without your fix, at the public interface; where it
-  needs a boundary faked (a clock, a process, a slot), fake it. An `<ungated>` line is not that
+  needs a boundary faked (a clock, a process, a slot), fake it. An `ungated` item is not that
   proof: it is only for an effect no gate can run. A fix you cannot prove with a test is still not
-  left in prose: an `<unmet>` or `<followup>` line says what is wrong.
+  left in prose: an `unmet` or `followups` item says what is wrong.
 - **Never remove a safety guard, a test or an assertion to make something pass.** If a test fails,
   the implementation is the suspect, not the test. An existing test whose expected text or fixture
   the branch changed to fit (a narrower width, a longer timeout) is weakened unless the ticket
@@ -135,40 +135,31 @@ available here.
 
 # Finishing
 
-Keep your final message short, about 20 lines beside the tagged lines below: what you found and what
+Your last step is the structured report your tools ask for (the harness gives you a tool for it; the
+schema is `report.schema.json`). Its fields are named below. A pass that ends with no valid report holds the
+ticket for a person, so always give it. Keep your final message short, about 20 lines beside the report: what you found and what
 you changed. Never paste whole files, logs or rendered output into it.
 
 **If no gate exercises this change** - its effect shows only in a browser, in a generated file
 the gates do not rebuild, in a rendered document or image, in a dependency from outside the registry
-(item 3), or anywhere else the gates above never run - say what a person should check, in one sentence, on a line of its own, whether or
-not you committed:
-
-<ungated>...</ungated>
-
-with your sentence in place of the dots. The branch still merges if its gates are green; the
-line puts it in front of a person afterwards. Leave it out when a gate runs the changed code,
+(item 3), or anywhere else the gates above never run - say what a person should check, in one sentence, as an item of the
+report's `ungated` field, whether or not you committed. The branch still merges if its gates are green; the
+item puts it in front of a person afterwards. Leave `ungated` empty when a gate runs the changed code,
 even indirectly.
 
-**For each problem you found outside this ticket**, a line of its own, whether or not you committed:
-
-<followup>title - one line of evidence</followup>
-
-with a short ticket title, then the one line that shows it is real (a file and line, a command and
+**For each problem you found outside this ticket**, an item of the report's `followups` field, whether or not you committed,
+as `title - one line of evidence`: a short ticket title, then the one line that shows it is real (a file and line, a command and
 what it printed). The orchestrator files each as a new ticket for triage, naming this ticket, so do not
 file it yourself.
 
 {{KIT_CHANGELOG}}**If an acceptance criterion is still unmet after your review** - the implementer skipped it and
-you could not do it, or it needs a decision that is not yours - say which one, in one sentence, on
-a line of its own, whether or not you committed:
-
-<unmet>...</unmet>
-
-with your sentence in place of the dots. The branch still merges if its gates are green, but the
+you could not do it, or it needs a decision that is not yours - say which one, in one sentence, as an item of the
+report's `unmet` field (`assessed: true`), whether or not you committed. The branch still merges if its gates are green, but the
 ticket stays open with that criterion named, and the next run picks up the remainder. Give the real
-reason, and leave the line out when every criterion is met: a criterion you fixed is met.
+reason, and leave `items` empty only when every criterion is met: a criterion you fixed is met.
 
 If what is left needs a person and no agent can do it (access you do not have, a deploy, a file agents may
-not edit, a decision), write the line as `<unmet who="person">...</unmet>` instead: a plain `<unmet>` line is
+not edit, a decision), give the item `who: "person"` instead: an item with `who: "agent"` is
 picked up again by the next run, which would spend an agent on work only a person can do.
 
 If you committed a fix, make sure the gates it touches pass and everything is committed, then output

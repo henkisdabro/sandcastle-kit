@@ -1,4 +1,4 @@
-// The report schema (on unless REPORT_SCHEMA=0) for the Codex cross-review (#822): `codex exec --output-schema` makes the pass's last
+// The report schema for the Codex cross-review (#822, always on since #912): `codex exec --output-schema` makes the pass's last
 // `agent_message` the JSON report. The command's flag, the capture over hand-built `codex exec --json` lines (the
 // shapes #821's probe recorded), the refusal's reason, the cut-off, and how the report reaches `saidOf`, the
 // timings line and the cross-review's own log line. No Docker, model or network. burndown() needs Docker, so its
@@ -17,11 +17,8 @@ import { quietly } from "./quiet.ts";
 
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-rsc-xdg-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-rsc-cache-"));
-// Both switches are read at import: one instance of the module with REPORT_SCHEMA=0, one with the default (on).
+// CROSS_REVIEW is read at import.
 process.env.CROSS_REVIEW = "1";
-process.env.REPORT_SCHEMA = "0";
-const off = (await import(new URL("../src/agents.ts?off", import.meta.url).href)) as typeof import("../src/agents.ts");
-delete process.env.REPORT_SCHEMA;
 const on = await import("../src/agents.ts");
 const { agentFailure, codexReportCapture, COMPLETION_SIGNAL, passReport, withOutputSchema } = on;
 const { gapOf: gapOfText, reportTiming, reviewGap, saidOf } = await import("../src/burndown.ts");
@@ -84,20 +81,23 @@ const read = (lines: string[]) => {
 
 const options = { prompt: "review it", dangerouslySkipPermissions: true };
 const crossAgent = async (agents: typeof import("../src/agents.ts")) => {
-  const agent = await agents.crossReview("T-1", async (a) => a);
+  // The pass returns with a report, so the cross-review hands its agent back.
+  const agent = await agents.crossReview("T-1", async (a) => {
+    a.parseStreamLine(message(REPORT_JSON));
+    return a;
+  });
   assert.ok(agent, "CROSS_REVIEW=1 builds the codex provider");
   return agent;
 };
 const SCHEMA_FLAG = " --output-schema /etc/claude-code/report.schema.json";
 
-test("with REPORT_SCHEMA=0 the codex command is today's; by default, it carries --output-schema before the readout suffix", async () => {
-  const plain = (await crossAgent(off)).buildPrintCommand(options).command;
+test("the codex command carries --output-schema before the readout suffix", async () => {
   const withSchema = (await crossAgent(on)).buildPrintCommand(options).command;
-  assert.match(plain, /^codex exec --json .*; rc=\$\?; .*; exit \$rc$/);
+  assert.match(withSchema, /^codex exec --json .*; rc=\$\?; .*; exit \$rc$/);
+  const plain = withSchema.replace(SCHEMA_FLAG, "");
   assert.ok(!plain.includes("--output-schema"));
   assert.equal(withSchema, plain.replace("; rc=$?;", `${SCHEMA_FLAG}; rc=$?;`), "the same command with the flag inserted ahead of the suffix and nothing else");
   assert.ok(withSchema.indexOf("--output-schema") < withSchema.indexOf("; rc=$?;"));
-  assert.equal(passReport(await crossAgent(off)), undefined);
   assert.ok(passReport(await crossAgent(on)), "the agent object gives its capture to the pass");
 });
 
@@ -114,7 +114,7 @@ test("the report is the last agent_message, whatever prose came before", () => {
   const facts = read([thread, message("I'll check calc.py."), command, message("Fixed it."), command, message(REPORT_JSON), completed]);
   assert.deepEqual(facts.report, REPORT);
   assert.equal(facts.missing, undefined);
-  assert.equal(facts.output, REPORT_JSON, "the pass's output is the result, which the library takes from the last message");
+  assert.deepEqual(facts.reports, [REPORT]);
   assert.ok(!("tries" in facts) && !("turns" in facts), "a Codex pass has neither");
 });
 
@@ -213,7 +213,7 @@ test("the JSON of a valid report holds the completion signal exactly, so the lib
 
 test("a Codex report gives saidOf its unmet, ungated and changelog lines and its follow-ups, from the pass's capture", () => {
   const facts = read([thread, message("Looking."), message(REPORT_JSON), completed]);
-  const said = saidOf(REPORT_JSON, facts);
+  const said = saidOf(facts.reports);
   assert.equal(said.unmet, "the docs lack the flag");
   assert.equal(said.ungated, "look at the colour");
   assert.deepEqual(said.changelog.lines, ["Fixed: add() returns the sum."]);
@@ -235,37 +235,53 @@ test("reportTiming keeps the capture's own failed: reason over the thrown error'
   assert.equal(reportTiming(read([thread, command]), "codex exited with code 1").missing, "failed: codex exited with code 1");
 });
 
-test("the cross-review's gap is not read from text that parses as JSON when the switch is on, and always is for a review", () => {
-  const said = saidOf("x");
+test("the cross-review's gap is not read from text that parses as JSON, and always is for a review", () => {
+  const said = saidOf([]);
   const gappy = "Fine.\n\nOne small inaccuracy\nremains in the README. It is minor.\n";
-  assert.ok(reviewGap({ stdout: gappy, said }, true, true), "prose is read for a gap");
+  assert.ok(reviewGap({ stdout: gappy, said }, true), "prose is read for a gap");
   // A report's strings are the schema's, not a reviewer's prose; one with escaped quotes is a text `gapOf` would flag.
   const json = JSON.stringify({ ...REPORT, ungated: ['The "gap" remains open, not fixed'] });
-  assert.ok(gapOfText(json), "without the skip, this JSON reads as a gap");
-  assert.equal(reviewGap({ stdout: json, said }, true, true), undefined);
-  assert.equal(reviewGap({ stdout: "[\"a gap remains\"]", said }, true, true), undefined, "JSON of the wrong shape is JSON too");
-  assert.ok(reviewGap({ stdout: json, said }, true, false), "with the switch off the cross-review is read as before");
-  assert.ok(reviewGap({ stdout: json, said }, false, true), "a Claude review is read as before");
+  assert.ok(gapOfText(json, said), "without the skip, this JSON reads as a gap");
+  assert.equal(reviewGap({ stdout: json, said }, true), undefined);
+  assert.equal(reviewGap({ stdout: "[\"a gap remains\"]", said }, true), undefined, "JSON of the wrong shape is JSON too");
+  assert.ok(reviewGap({ stdout: json, said }, false), "a Claude review is read as before");
 });
 
 // ---- a failed pass
 
-test("with the switch on, a cross-review whose run throws returns nothing and says the report schema was on", async () => {
+test("a cross-review whose run throws returns nothing and says why", async () => {
   const { result, lines } = await quietly(() =>
     on.crossReview("#12", async () => {
       throw new Error("boom");
     }),
   );
   assert.equal(result, undefined);
-  assert.deepEqual(lines, [
-    "#12: gpt-6-astra cross-review failed with the report schema on (boom); continuing without it - if Codex refused the report schema, every cross-review fails until REPORT_SCHEMA=0 is set.",
-  ]);
-  const plain = await quietly(() =>
-    off.crossReview("#12", async () => {
-      throw new Error("boom");
+  assert.deepEqual(lines, ["#12: gpt-6-astra cross-review failed (boom); continuing without it."]);
+});
+
+test("a cross-review that returns with no report is skipped, with its line and the reason, and never throws or holds", async () => {
+  // The pass returned, but its agent's stream held no agent message: the capture says why there is no report.
+  const none = await quietly(() => on.crossReview("#12", async () => "its result"));
+  assert.equal(none.result, undefined);
+  assert.deepEqual(none.lines, ["#12: gpt-6-astra cross-review gave no report (no agent message); continuing without it."]);
+  // The same agent fed a prose message last: the report's absence is told by its reason.
+  const prose = await quietly(() =>
+    on.crossReview("#12", async (agent) => {
+      for (const l of [thread, message("Looks good.")]) agent.parseStreamLine(l);
+      return "its result";
     }),
   );
-  assert.deepEqual(plain.lines, ["#12: gpt-6-astra cross-review failed (boom); continuing without it."], "off, the line is today's");
+  assert.equal(prose.result, undefined);
+  assert.deepEqual(prose.lines, ["#12: gpt-6-astra cross-review gave no report (not JSON); continuing without it."]);
+  // With a report the pass's result stands and nothing is said.
+  const fine = await quietly(() =>
+    on.crossReview("#12", async (agent) => {
+      for (const l of [thread, message(REPORT_JSON)]) agent.parseStreamLine(l);
+      return "its result";
+    }),
+  );
+  assert.equal(fine.result, "its result");
+  assert.deepEqual(fine.lines, []);
 });
 
 // A fake sandbox whose agent command prints the recorded refusal and exits 1, through Sandcastle's own agent invocation.
@@ -324,7 +340,7 @@ test("a Codex agent fed the recorded refusal gives a timings entry failed: inval
   );
   assert.equal(result, undefined);
   assert.ok(thrown, "the library throws for a failed turn, as it does for the pass");
-  assert.match(lines.filter((l) => l.includes("cross-review"))[0], /^#12: gpt-6-astra cross-review failed with the report schema on \(invalid_json_schema\); continuing without it - if Codex refused the report schema, every cross-review fails until REPORT_SCHEMA=0 is set\.$/);
+  assert.match(lines.filter((l) => l.includes("cross-review"))[0], /^#12: gpt-6-astra cross-review failed \(invalid_json_schema\); continuing without it\.$/);
   assert.ok(given);
   const facts = passReport(given)?.read();
   assert.ok(facts);
@@ -340,7 +356,7 @@ const burndown = readFileSync(join(import.meta.dirname, "../src/burndown.ts"), "
 
 test("pass files the follow-ups of the capture for every agent, Codex included", () => {
   assert.match(burndown, /const capture = passReport\(opts\.agent\);/);
-  assert.match(burndown, /const facts = capture\?\.read\(\);\n\s+if \(facts\) ctx\.reportTimings\?\.set\(issue\.id, reportTiming\(facts\)\);\n\s+const said = saidOf\(r\.stdout \?\? "", facts\);\n\s+for \(const f of said\.followups\) ctx\.followUps\?\.push\(/);
+  assert.match(burndown, /const facts = capture\?\.read\(\);\n\s+if \(facts\) ctx\.reportTimings\?\.set\(issue\.id, reportTiming\(facts\)\);\n\s+const said = saidOf\(facts\?\.reports \?\? \[\]\);\n\s+for \(const f of said\.followups\) ctx\.followUps\?\.push\(/);
   assert.doesNotMatch(burndown, /(?:claude|codex|isCodex|cross)\S*\s*\?[^\n]*passReport/i, "no agent is skipped");
 });
 
@@ -349,7 +365,7 @@ test("the review loop reads the cross-review's gap through reviewGap, and its fo
   assert.match(burndown, /const g = r && reviewGap\(r, isCross\);/);
   assert.match(burndown, /noteChangelog\(r\?\.said\);/);
   assert.match(burndown, /const m = r\?\.said\.unmet;/);
-  assert.match(burndown, /schema && cross && isJson\(r\.stdout\) \? undefined : gapOf\(r\.stdout, r\.said\)/);
+  assert.match(burndown, /cross && isJson\(r\.stdout\) \? undefined : gapOf\(r\.stdout, r\.said\)/);
 });
 
 test("reportTiming and crossReview prefer the capture's failed: reason", () => {

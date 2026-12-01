@@ -1,7 +1,7 @@
 // A follow-up the kit did not file is listed in the closing summary to file by hand, and its evidence and uncut title go
-// with it: a person or agent filing it no longer greps the agents' logs for `<followup>` tags. The summary is read from a
-// run record on disk, as `sandcastle report` does; the record is written by the follow-up book from the agents' own tag
-// text. No gh, Docker or network.
+// with it: a person or agent filing it no longer greps the agents' logs for their follow-ups. The summary is read from a
+// run record on disk, as `sandcastle report` does; the record is written by the follow-up book from the agents' own
+// report items. No gh, Docker or network.
 //
 //   pnpm test:file test/report-followup-evidence.test.ts
 
@@ -15,7 +15,8 @@ import { test } from "node:test";
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 const { gather, render } = await import("../src/report.ts");
-const { createFollowUpBook, followUpsOf, FOLLOWUP_TITLE_MAX } = await import("../src/burndown.ts");
+const { createFollowUpBook, saidOf, FOLLOWUP_TITLE_MAX } = await import("../src/burndown.ts");
+const { emptyReport } = await import("./fake-report.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 
 const summary = async (record: object) => {
@@ -37,14 +38,14 @@ const needsYou = (text: string) => {
   return lines.slice(at + 1, next < 0 ? undefined : next);
 };
 
-/** The run record's `followUps` after a book heard these tag texts from ticket 5's review, nothing filed. */
-const recordedFrom = (...tags: string[]) => {
+/** The run record's `followUps` after a book heard these `followups` items from ticket 5's review, nothing filed. */
+const recordedFrom = (...items: string[]) => {
   let kept: unknown[] = [];
   const book = createFollowUpBook(
     { update: (fields) => void (kept = fields.followUps) },
     { tracker: { ref: (id: string) => `#${id}`, comment: () => {}, create: () => "1" }, dryRun: false, write: async (fn) => fn(), exists: () => true },
   );
-  for (const tag of tags) for (const f of followUpsOf(`<followup>${tag}</followup>\n`)) book.push({ ...f, from: "5", phase: "review" });
+  for (const item of items) for (const f of saidOf([emptyReport({ followups: [item] })]).followups) book.push({ ...f, from: "5", phase: "review" });
   return JSON.parse(JSON.stringify(kept)) as { title: string; fullTitle?: string; evidence?: string; from: string; phase: string; failed?: string }[];
 };
 

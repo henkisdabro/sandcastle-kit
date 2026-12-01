@@ -203,15 +203,15 @@ export type TicketRecord = {
   closeFailed?: string;
   /** What the reviewer said no gate exercises; a merged ticket with one needs a person. */
   ungated?: string;
-  /** A sentence a reviewer left in prose naming a gap it filed neither as a `<followup>` nor as an `<unmet>` line; a merged ticket with one needs a person. */
+  /** A sentence a reviewer left in prose naming a gap it filed neither as a `followups` nor as an `unmet` item; a merged ticket with one needs a person. */
   gap?: string;
   /** The cross-review was skipped because Codex's plan window was at the `USAGE_PAUSE` threshold: the line said (`cross-review skipped - Codex 5-hour usage 98%, resets 14:05`). A merged ticket with one is listed in the closing summary. */
   crossSkipped?: string;
   /** Changelog lines the implementer and reviewer asked for (`changelog: true`), each starting Added:, Changed:, Fixed: or Upgrading:. */
   changelog?: string[];
-  /** How many `<changelog>` tags were no changelog line (too long, a list, a commit sha) and were left out of `changelog`. */
+  /** How many `changelog` items were no changelog line (too long, a list, a commit sha) and were left out of `changelog`. */
   changelogDropped?: number;
-  /** An agent answered `<changelog>none</changelog>` and no pass gave a line: the ticket needs no entry, so `report --changelog` does not list it as lacking a suggested line. */
+  /** An agent answered with an empty `changelog` and no pass gave a line: the ticket needs no entry, so `report --changelog` does not list it as lacking a suggested line. */
   changelogNone?: boolean;
   /** Why each of those was dropped, in order ("too long (527 characters)", "spans list items", "holds a commit sha"); an older record has none. */
   changelogDroppedWhy?: string[];
@@ -431,7 +431,7 @@ export type RunRecord = {
    * the tickets merged in any turn, the turns' tokens summed); an older run's record has none, and its line is the short one.
    */
   drain?: { turns: number; landed: number; cause: string; started?: string; ended?: string; ids?: string[]; tokens?: { input: number; cacheWrite: number; cacheRead: number; output: number } };
-  /** Out-of-scope problems agents named in `<followup>` lines, recorded as each arrives: `id` is the ticket filed for triage, absent until it is filed (and for good in a dry run, or when filing `failed`, which a run that stopped on a `.git` change sets without trying). */
+  /** Out-of-scope problems agents named in their reports' `followups`, recorded as each arrives: `id` is the ticket filed for triage, absent until it is filed (and for good in a dry run, or when filing `failed`, which a run that stopped on a `.git` change sets without trying). */
   followUps?: { title: string; from: string; phase: string; evidence?: string; fullTitle?: string; id?: string; failed?: string }[];
   /**
    * The gates on the merged base. `image`: the tag they ran on, the run's own (built before any ticket landed).

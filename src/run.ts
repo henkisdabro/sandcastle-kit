@@ -713,23 +713,21 @@ const AFTER_MERGE =
   "!`git log -p --cc --first-parent {{REVIEW_BASE}}..HEAD --format='%h %s%n%b'`\n\n" +
   "{{MERGE_STRAYS}}";
 
-// What `changelog: true` adds to the implement and review prompts. The tag's dots are the
-// placeholder the orchestrator ignores if an agent echoes it back (see `changelogOf`).
+// What `changelog: true` adds to the implement and review prompts: the report's `changelog` field (`judgeChangelog`, src/burndown.ts).
 const CHANGELOG_ASK =
   "**Changelog lines.** This project's changelog is written from the closing summary, so do not edit the changelog file. " +
-  "Say what each user-facing change belongs in it as, one line each, in a tag on a line of its own:\n\n" +
-  "<changelog>...</changelog>\n\n" +
-  "with a sentence in place of the dots, starting `Added:`, `Changed:` or `Fixed:`. Write the sentence for a reader of the " +
+  "Say what each user-facing change belongs in it as, one item each, in the `changelog` field of your report, " +
+  "each a sentence starting `Added:`, `Changed:` or `Fixed:`. Write the sentence for a reader of the " +
   // 500: CHANGELOG_MAX in src/burndown.ts, past which a line is dropped as an agent's whole message.
   "changelog, not the diff: one or two sentences under 500 characters, with no list and no chain of clauses joined by " +
   "semicolons - a longer line is dropped. " +
   "A change an existing project must act on - a new default that changes what a run does or spends, a new convention, " +
   "something `init` now writes differently, a step to run again (a setup or configure command, say) - also needs a line " +
-  "starting `Upgrading:` that says what to do, in its own tag. The closing summary lists it apart from the ordinary lines, " +
+  "starting `Upgrading:` that says what to do, as its own item. The closing summary lists it apart from the ordinary lines, " +
   "so do not fold the instruction into a `Changed:` line. Write no `Upgrading:` line when an existing project has nothing " +
   "to do: \"nothing to do\" is not a note. If this project's own rules define an upgrading or migration note, " +
   "write it in their words. ";
-const CHANGELOG_IMPLEMENT = `${CHANGELOG_ASK}For a change nobody outside the code would notice, answer exactly \`<changelog>none</changelog>\`: it is no line, and the ticket is listed as needing no entry.\n\n`;
+const CHANGELOG_IMPLEMENT = `${CHANGELOG_ASK}For a change nobody outside the code would notice, leave \`changelog\` empty: it is no line, and the ticket is listed as needing no entry.\n\n`;
 // A full review that could not see the implementer's lines wrote the whole set again from the diff; it is
 // shown them (per ticket, as `IMPL_UNMET` is), so it keeps the ones that hold and corrects or adds the rest.
 const CHANGELOG_REVIEW =
@@ -737,7 +735,7 @@ const CHANGELOG_REVIEW =
   "none. If the diff shows a user-facing change you made yourself " +
   "in this review, or a line of the implementer's that would now be wrong, give the full set of lines for the whole branch - " +
   "its changes as well as yours, one line each, the implementer's lines that still hold copied as they are: your set replaces " +
-  "the implementer's, so a line left out is lost, and a reworded one is not shown twice. Otherwise answer exactly `<changelog>none</changelog>`, and the " +
+  "the implementer's, so a line left out is lost, and a reworded one is not shown twice. Otherwise leave `changelog` empty, and the " +
   "implementer's lines stand. If the change needs an `Upgrading:` line and none of the implementer's lines is one, give the " +
   "full set with one in it (do not leave that to a remark in your message).\n\n{{IMPL_CHANGELOG}}";
 
@@ -751,7 +749,7 @@ export const implChangelogView = (lines: string[]): string => (lines.length ? `$
 const CHANGELOG_NARROW =
   `${CHANGELOG_ASK}The implementer has given its own, which you cannot see, and you see only the commits above, not the ` +
   "branch. Give lines only for a user-facing change you made yourself in this review, one line each; they are added to the " +
-  "implementer's, so do not restate the branch's changes. If you made none, answer exactly `<changelog>none</changelog>`. If a change you made needs an " +
+  "implementer's, so do not restate the branch's changes. If you made none, leave `changelog` empty. If a change you made needs an " +
   "`Upgrading:` line, give it (do not leave that to a remark in your message).\n\n";
 
 export const renderPrompts = (project: Project, tracker: Tracker, dryRun = false) => {
@@ -790,7 +788,7 @@ export const renderPrompts = (project: Project, tracker: Tracker, dryRun = false
     if (kind === "review" || kind === "rereview" || kind === "remerge") for (const k of ["IMPL_UNMET", "IMPL_SAID"]) allowed.add(k);
     // Likewise the implementer's changelog lines, in the full review's changelog ask only (CHANGELOG_REVIEW).
     if (kind === "review") allowed.add("IMPL_CHANGELOG");
-    // What is named already from the ticket, so no pass names it again: every kind that gives `<followup>` lines (not the resolver).
+    // What is named already from the ticket, so no pass names it again: every kind that gives `followups` items (not the resolver).
     if (kind !== "resolve") allowed.add("FOLLOWUPS_NAMED");
     if (kind === "rereview") allowed.add("REPAIR_BASE");
     if (kind === "remerge") for (const k of ["REVIEW_BASE", "MERGE_STRAYS"]) allowed.add(k);
@@ -1702,15 +1700,15 @@ export type BranchHead = {
   implSaid?: string;
   /** The gate results at `green`, for a ticket the kit holds after its gates: a land-only re-run runs none before it holds, and would report none. */
   gates?: Gate[];
-  /** The `<changelog>` lines the agents gave by `green` (`changelog: true`): a later land-only run reads no agent, so without them the lines never reach a closing summary. */
+  /** The `changelog` lines the agents gave by `green` (`changelog: true`): a later land-only run reads no agent, so without them the lines never reach a closing summary. */
   changelog?: string[];
-  /** How many `<changelog>` tags by `green` were no changelog line and were left out, carried like `changelog`. */
+  /** How many `changelog` items by `green` were no changelog line and were left out, carried like `changelog`. */
   changelogDropped?: number;
-  /** An agent answered `<changelog>none</changelog>` and no pass gave a line, carried like `changelog`. */
+  /** An agent answered with an empty `changelog` and no pass gave a line, carried like `changelog`. */
   changelogNone?: boolean;
   /** Why each of those was dropped, in order (an older record has none). */
   changelogDroppedWhy?: string[];
-  /** What a reviewer said no gate exercises, by `green` (its `<ungated>` line): a later land-only run reads no reviewer, so without it the "check by hand" note would not reach the closing summary. */
+  /** What a reviewer said no gate exercises, by `green` (its report's `ungated` items): a later land-only run reads no reviewer, so without it the "check by hand" note would not reach the closing summary. */
   ungated?: string;
   /** What a reviewer said of a gap in prose and filed nowhere, carried like `ungated`. */
   gap?: string;

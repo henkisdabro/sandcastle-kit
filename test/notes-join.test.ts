@@ -43,14 +43,12 @@ test("empty and blank notes are dropped, and no notes is empty", () => {
 });
 
 test("a report's ungated items come out as one note", () => {
-  const text = "done";
-  const said = saidOf(text, { report: reportOf({ ungated: ["Check A.", "Check B."] }), output: text });
+  const said = saidOf([reportOf({ ungated: ["Check A.", "Check B."] })]);
   assert.equal(said.ungated, "Check A; Check B.");
 });
 
 test("a report's unmet items come out as one note", () => {
-  const text = "done";
-  const said = saidOf(text, { report: reportOf({ unmet: { assessed: true, items: [{ who: "agent", text: "Do A." }, { who: "agent", text: "Do B." }] } }), output: text });
+  const said = saidOf([reportOf({ unmet: { assessed: true, items: [{ who: "agent", text: "Do A." }, { who: "agent", text: "Do B." }] } })]);
   assert.equal(said.unmet, "Do A; Do B.");
 });
 

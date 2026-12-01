@@ -10,15 +10,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Project } from "../src/config.ts";
+import { emptyReport } from "./fake-report.ts";
 
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { addChangelog, changelogOf } = await import("../src/burndown.ts");
+const { addChangelog, saidOf } = await import("../src/burndown.ts");
 const { renderPrompts } = await import("../src/run.ts");
 const { makeTracker } = await import("../src/tracker.ts");
 const { render } = await import("../src/report.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 type Facts = import("../src/report.ts").Facts;
+
+/** What a pass whose report has these `changelog` items gave (`saidOf`). */
+const tag = (...lines: string[]) => saidOf([emptyReport({ changelog: lines })]).changelog;
 
 const facts = (tickets: Facts["tickets"]): Facts => ({
   base: "main",
@@ -37,20 +41,20 @@ const facts = (tickets: Facts["tickets"]): Facts => ({
   changed: { "4": 1 },
 });
 
-test("the reader keeps an Upgrading line among the others, in order", () => {
-  assert.deepEqual(
-    changelogOf("<changelog>Changed: links show later</changelog>\n<changelog>Upgrading: run `sandcastle herdr configure` again</changelog>"),
-    ["Changed: links show later", "Upgrading: run `sandcastle herdr configure` again"],
-  );
+test("the reader keeps an Upgrading item among the others, in order", () => {
+  assert.deepEqual(tag("Changed: links show later", "Upgrading: run `sandcastle herdr configure` again").lines, [
+    "Changed: links show later",
+    "Upgrading: run `sandcastle herdr configure` again",
+  ]);
 });
 
 test("a reviewer's set replaces the implementer's, its Upgrading line with it", () => {
   // The reviewer lifts the instruction the implementer folded into a Changed line: its set stands alone.
   const have = ["Changed: links show later, so run the herdr configure command again"];
-  addChangelog(have, "<changelog>Changed: links show later</changelog>\n<changelog>Upgrading: run the herdr configure command again</changelog>");
+  addChangelog(have, tag("Changed: links show later", "Upgrading: run the herdr configure command again"));
   assert.deepEqual(have, ["Changed: links show later", "Upgrading: run the herdr configure command again"]);
   // A pass that gives none leaves the Upgrading line standing.
-  addChangelog(have, "no tags here");
+  addChangelog(have, tag());
   assert.equal(have.length, 2);
 });
 

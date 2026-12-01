@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer, reporting, unmetItems } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -47,7 +48,7 @@ const RED: GateRun = (() => {
   return { gates: [{ name: "test", pass: false }], failure, failures: [failure] };
 })();
 
-const tag = (...lines: string[]) => lines.map((l) => `<changelog>${l}</changelog>`).join("\n");
+const said = (...lines: string[]) => reporting({ changelog: lines });
 
 /** What Sandcastle makes of a prompt file and the arguments a pass gave it: each `{{NAME}}` replaced in one pass. */
 const filled = (promptFile: string, args: Record<string, string>) =>
@@ -70,7 +71,7 @@ const harness = (opts: { changelog: boolean } = { changelog: true }) => {
   const prompts = renderPrompts(project as unknown as Parameters<typeof renderPrompts>[0], makeTracker(project as unknown as Parameters<typeof makeTracker>[0]));
 
   const passes: { name: string; promptFile: string; args: Record<string, string> }[] = [];
-  const agents: Record<string, (worktree: string) => string> = {};
+  const agents: Record<string, (worktree: string) => Answer> = {};
   const gates: GateRun[] = [];
   const open = async (branch: string): Promise<Box> => {
     const path = join(TMP, `wt${n++}`);
@@ -82,11 +83,11 @@ const harness = (opts: { changelog: boolean } = { changelog: true }) => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (o: { name?: string; promptFile?: string; promptArgs?: Record<string, string> }) => {
+      run: async (o: { agent?: unknown; name?: string; promptFile?: string; promptArgs?: Record<string, string> }) => {
         const name = o.name ?? "";
         passes.push({ name, promptFile: o.promptFile ?? "", args: o.promptArgs ?? {} });
         const before = git(path, "rev-parse", "HEAD");
-        const stdout = agents[name.split("-")[0]]?.(path) ?? "";
+        const stdout = answer(o.agent, agents[name.split("-")[0]]?.(path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
         return { iterations: [], stdout, commits };
       },
@@ -131,7 +132,7 @@ const harness = (opts: { changelog: boolean } = { changelog: true }) => {
 };
 
 /** An implementer that commits a file, saying `say`. */
-const implementing = (say: string) => (wt: string) => {
+const implementing = (say: Answer) => (wt: string) => {
   commit(wt, "a.txt", "a\n");
   return say;
 };
@@ -139,7 +140,7 @@ const implementing = (say: string) => (wt: string) => {
 test("the full review's prompt quotes the implementer's changelog lines, in order", async () => {
   const h = harness();
   const lines = ["Added: `sandcastle size` recommends the pool's limits.", "Fixed: a report no longer drops its last section."];
-  h.agents.impl = implementing(tag(...lines));
+  h.agents.impl = implementing(said(...lines));
   h.gates.push(GREEN);
   await h.attempt();
   const review = h.passes.find((p) => p.name === `review-${ID}`);
@@ -153,7 +154,7 @@ test("the full review's prompt quotes the implementer's changelog lines, in orde
 
 test("the full review's prompt quotes nothing when the implementer gave no changelog line", async () => {
   const h = harness();
-  h.agents.impl = implementing("<changelog>...</changelog>");
+  h.agents.impl = implementing(said("..."));
   h.gates.push(GREEN);
   await h.attempt();
   const review = h.passes.find((p) => p.name === `review-${ID}`);
@@ -167,7 +168,7 @@ test("the full review's prompt quotes nothing when the implementer gave no chang
 
 test("the review after a repair is narrow and is not shown the implementer's lines", async () => {
   const h = harness();
-  h.agents.impl = implementing(tag("Fixed: the implementer's own line."));
+  h.agents.impl = implementing(said("Fixed: the implementer's own line."));
   h.agents.repair = (wt) => {
     commit(wt, "fix.txt", "fix\n");
     return "";

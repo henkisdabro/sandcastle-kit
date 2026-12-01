@@ -1,5 +1,5 @@
-// An agent's <unmet> line: the acceptance criterion it knowingly left undone. How it is read
-// (unmetOf), how a branch carrying one lands (merged as "part of" its ticket, the ticket left
+// An agent's `unmet` items: the acceptance criterion it knowingly left undone. How they are read
+// (`saidOf`; test/needs-person.test.ts), how a branch carrying one lands (merged as "part of" its ticket, the ticket left
 // open, never closed and never found as "merged earlier"), how the ledger says it, how the closing
 // summary lists it under Needs you, and that both prompts ask for it. Temp repos and a fake
 // tracker: no Docker, no gh, no network.
@@ -19,7 +19,6 @@ process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 // The merge passes process.env through to git, so an exported identity would win over config.
 for (const k of Object.keys(process.env)) if (/^GIT_(COMMITTER|AUTHOR)_/.test(k)) delete process.env[k];
-const { unmetOf } = await import("../src/burndown.ts");
 const { createHostGit, landOne } = await import("../src/landing.ts");
 const { gitFingerprint } = await import("../src/guard.ts");
 const { accountLanding, createLedger } = await import("../src/ledger.ts");
@@ -117,19 +116,6 @@ const harness = (root: string, mode: "merge" | "squash" = "merge") => {
   const posted = () => [...ledger.entries.values()].flatMap(({ id, said }) => (said.tracker?.kind === "comment" ? [{ id, text: said.tracker.text }] : []));
   return { land, closed, byLedger, posted, ledger };
 };
-
-test("unmetOf reads one tag, the last of two, and one line out of many", () => {
-  assert.equal(unmetOf("done.\n<unmet>skipped the export module</unmet>\n"), "skipped the export module");
-  assert.equal(unmetOf("<unmet>first</unmet>\nthen\n<unmet>second</unmet>"), "second");
-  assert.equal(unmetOf("<unmet>skipped\n   the export\tmodule</unmet>"), "skipped the export module");
-});
-
-test("unmetOf ignores the placeholder, an empty tag, no tag and an <ungated> line", () => {
-  assert.equal(unmetOf("<unmet>...</unmet>"), undefined);
-  assert.equal(unmetOf("<unmet>  </unmet>"), undefined);
-  assert.equal(unmetOf("<ungated>open the page</ungated>"), undefined);
-  assert.equal(unmetOf("all criteria met"), undefined);
-});
 
 test("a branch with an unmet criterion merges as part of its ticket and the ticket is not closed", async () => {
   const root = makeRepo({ 1: { "a.txt": "a\n" } });
@@ -229,7 +215,7 @@ test("a partly done ticket counts as needing you in the closing notification", (
   assert.match(endSummary(run), /2 merged, 1 need you/);
 });
 
-test("both prompts put criteria and a branch's regressions in scope, and ask for the <unmet> line", (t) => {
+test("both prompts put criteria and a branch's regressions in scope, and ask for `unmet` items", (t) => {
   const root = mkdtempSync(join(tmpdir(), "sandcastle-unmet-prompts-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const project: Project = {
@@ -253,7 +239,7 @@ test("both prompts put criteria and a branch's regressions in scope, and ask for
   const paths = renderPrompts(project, makeTracker(project));
   for (const file of [paths.implement, paths.review, paths.rereview]) {
     const text = readFileSync(file, "utf8");
-    assert.ok(text.includes("<unmet>...</unmet>"), file);
+    assert.ok(text.includes("`unmet`") && !text.includes("<unmet>"), file);
     assert.ok(!text.includes("{{KIT_"), file);
   }
   const implement = readFileSync(paths.implement, "utf8");

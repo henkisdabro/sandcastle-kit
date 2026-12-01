@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer, reporting, unmetItems } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -54,7 +55,7 @@ const red = (output: string): GateRun => {
 };
 
 /** What an agent does in the sandbox's worktree, by its pass: `impl`, `review`, `repair` or `resolve`. Returns its final message. */
-type Agent = (worktree: string) => string | void;
+type Agent = (worktree: string) => Answer;
 
 /**
  * A project in a temp repo and a pipeline over it, with every port faked. `events` is each agent pass
@@ -96,13 +97,13 @@ const harness = () => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string; promptArgs?: Record<string, string> }) => {
+      run: async (opts: { agent?: unknown; name?: string; promptArgs?: Record<string, string> }) => {
         const name = opts.name ?? "";
         const kind = name.split("-")[0];
         events.push(kind);
         passes.push({ name, args: opts.promptArgs ?? {} });
         const before = git(path, "rev-parse", "HEAD");
-        const stdout = agents[kind]?.(path) ?? "";
+        const stdout = answer(opts.agent, agents[kind]?.(path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
         return { iterations: [], stdout, commits };
       },
@@ -192,7 +193,7 @@ const harness = () => {
 };
 
 /** An implementer that commits `file`, saying `say`. */
-const implementing = (file: string, text = `${file}\n`, say = ""): Agent => (wt) => {
+const implementing = (file: string, text = `${file}\n`, say: Answer = ""): Agent => (wt) => {
   commit(wt, file, text);
   return say;
 };
@@ -370,12 +371,12 @@ test("a resolution that changes only the branch's own files and adds a new one g
 
 test("a green head records its changelog lines and unmet criterion, and a later land-only run carries them", async () => {
   const h = harness();
-  h.agents.impl = implementing("a.txt", "a\n", "Done.\n<changelog>Added: a key</changelog>\n<changelog>Fixed: a commit 3f2a9c1d in it</changelog>");
-  h.agents.review = () => "<unmet>The second module still uses the old rule.</unmet>";
+  h.agents.impl = implementing("a.txt", "a\n", reporting({ changelog: ["Added: a key", "Fixed: a commit 3f2a9c1d in it"] }, "Done."));
+  h.agents.review = () => reporting({ unmet: unmetItems("The second module still uses the old rule.") });
   h.gates.push(GREEN);
   const first = await h.attempt();
   assert.deepEqual(first.changelog, ["Added: a key"]);
-  assert.equal(first.changelogDropped, 1, "a tag holding a commit sha is no changelog line");
+  assert.equal(first.changelogDropped, 1, "an item holding a commit sha is no changelog line");
   assert.equal(first.unmet, "The second module still uses the old rule.");
   const record = readHeads(h.root)[ID];
   assert.equal(record?.green, h.tip(BRANCH));
@@ -399,7 +400,7 @@ test("a green head records its changelog lines and unmet criterion, and a later 
 // with real work left. The line now reaches the review prompt, which asks for it finished or restated.
 test("a full review is shown the implementer's unmet line, and a review that neither finishes nor restates it leaves it dropped", async () => {
   const h = harness();
-  h.agents.impl = implementing("a.txt", "a\n", "<unmet>The owner's added scope in a comment is not done.</unmet>");
+  h.agents.impl = implementing("a.txt", "a\n", reporting({ unmet: unmetItems("The owner's added scope in a comment is not done.") }));
   h.agents.review = () => "All criteria met.";
   h.gates.push(GREEN);
   const o = await h.attempt();
@@ -419,7 +420,7 @@ test("a review of an implementer that left nothing undone gets an empty IMPL_UNM
   assert.deepEqual(h.passes.filter((p) => p.name.startsWith("review-")).map((p) => p.args.IMPL_UNMET), ["", ""]);
 
   const g = harness();
-  g.agents.impl = implementing("a.txt", "a\n", "<unmet>Left.</unmet>");
+  g.agents.impl = implementing("a.txt", "a\n", reporting({ unmet: unmetItems("Left.") }));
   g.agents.repair = implementing("fix.txt", "fix\n");
   g.gates.push(red("FAIL: first"), GREEN);
   await g.attempt();
@@ -432,7 +433,7 @@ test("a review of an implementer that left nothing undone gets an empty IMPL_UNM
 test("a later green head with every criterion met drops the earlier one from the record", async () => {
   const h = harness();
   h.agents.impl = implementing("a.txt");
-  h.agents.review = () => "<unmet>Not yet.</unmet>";
+  h.agents.review = () => reporting({ unmet: unmetItems("Not yet.") });
   h.gates.push(GREEN);
   await h.attempt();
   assert.equal(readHeads(h.root)[ID]?.unmet, "Not yet.");
@@ -465,14 +466,14 @@ test("a reviewer that only merges the base in adds no review commits", async () 
 
 test("a repair's review that gives one line adds it to the implementer's, and a full review's set replaces", async () => {
   const h = harness();
-  h.agents.impl = implementing("a.txt", "a\n", "<changelog>Added: a key</changelog>\n<changelog>Fixed: a crash</changelog>");
+  h.agents.impl = implementing("a.txt", "a\n", reporting({ changelog: ["Added: a key", "Fixed: a crash"] }));
   h.agents.repair = implementing("fix.txt", "fix\n");
   // The first review is the full one and restates the set with a rewording; the second sees only the repair commits.
   let reviews = 0;
   h.agents.review = () =>
     ++reviews === 2
-      ? "<changelog>Changed: the report names the repair</changelog>"
-      : "<changelog>Added: a key for the base</changelog>\n<changelog>Fixed: a crash</changelog>";
+      ? reporting({ changelog: ["Changed: the report names the repair"] })
+      : reporting({ changelog: ["Added: a key for the base", "Fixed: a crash"] });
   h.gates.push(red("FAIL: first"), GREEN);
   const o = await h.attempt();
   assert.deepEqual(h.events, ["impl", "review", "gate", "repair", "gate", "review"]);

@@ -212,6 +212,9 @@ export const strayChanges = (root: string, { ours, theirs, resolved, generated =
 /** How a `strayNote` begins: the closing summary tells a held conflict resolution from any other hold by the outcome text `needs a human: <note>` containing it. */
 export const STRAY_NOTE_START = "conflict resolution changed";
 
+/** How the note on a ticket held because its implementer or reviewer returned no report begins after "the <who> ": the closing summary tells it from any other hold by the outcome text `needs a human: <note>` containing it (`noReportHold`, src/burndown.ts). */
+export const NO_REPORT_NOTE_START = "gave no report";
+
 /** A cleanly merged file the resolver said it had to change, and why (its `<stray path="...">reason</stray>` line). */
 export type NamedStray = { path: string; why: string };
 

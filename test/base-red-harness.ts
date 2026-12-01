@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after } from "node:test";
+import { type Answer, answer } from "./fake-report.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
@@ -70,7 +71,8 @@ export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((
   const followUps: import("../src/burndown.ts").FollowUp[] = [];
   const gates = new Map<string, GateRun[]>();
   const kernel = { oom: 0, kills: 0 };
-  const agents: Record<string, (id: string, worktree: string) => string | void> = {
+  // What each kind of pass returns: its final message, or one with the pass's report (`reporting`, `{ report: null }` for none). A valid empty report unless a test says otherwise.
+  const agents: Record<string, (id: string, worktree: string) => Answer> = {
     impl: (id, wt) => commit(wt, `src/ticket-${id}.ts`, `${id}\n`),
   };
 
@@ -86,13 +88,13 @@ export const harness = (gateOf: (id: string) => GateRun[], baseRun: GateRun | ((
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string }) => {
+      run: async (opts: { name?: string; agent?: unknown }) => {
         const [kind, id] = (opts.name ?? "").split("-");
         if (kind === "repair") repairs.push(id);
         const before = git(path, "rev-parse", "HEAD");
-        const said = agents[kind]?.(id, path);
+        const stdout = answer(opts.agent, agents[kind]?.(id, path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
-        return { iterations: [], stdout: typeof said === "string" ? said : "", commits };
+        return { iterations: [], stdout, commits };
       },
       close: async () => {
         git(root, "worktree", "remove", "--force", path);

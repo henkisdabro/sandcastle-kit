@@ -1,4 +1,4 @@
-// The reviewer's <ungated> note is kept whole up to a generous cap, cut at a word with "…" past
+// The reviewer's `ungated` note is kept whole up to a generous cap, cut at a word with "…" past
 // it, and the closing report then points at the review log. No repo, Docker, model or network.
 //
 //   pnpm test:file test/ungated-length.test.ts
@@ -8,12 +8,16 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { emptyReport } from "./fake-report.ts";
 
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { ungatedOf, cutAtWord, UNGATED_MAX } = await import("../src/burndown.ts");
+const { saidOf, cutAtWord, UNGATED_MAX } = await import("../src/burndown.ts");
 const { render } = await import("../src/report.ts");
 type Facts = import("../src/report.ts").Facts;
+
+/** What a pass whose report has these `ungated` items said (`saidOf`). */
+const ungatedOf = (...items: string[]) => saidOf([emptyReport({ ungated: items })]).ungated;
 
 const facts = (over: Partial<Facts> = {}): Facts => ({
   base: "main",
@@ -37,12 +41,12 @@ const words = (n: number) => Array.from({ length: n }, (_, i) => `step${i}`).joi
 
 test("a 600-character note is kept whole, and a short one is unchanged", () => {
   const long = words(100).slice(0, 600).trimEnd();
-  assert.equal(ungatedOf(`<ungated>${long}</ungated>`), long);
-  assert.equal(ungatedOf("<ungated>open the page</ungated>"), "open the page");
+  assert.equal(ungatedOf(long), long);
+  assert.equal(ungatedOf("open the page"), "open the page");
 });
 
 test("a note over the cap is cut at a word boundary and ends with …", () => {
-  const out = ungatedOf(`<ungated>${words(1000)}</ungated>`) ?? "";
+  const out = ungatedOf(words(1000)) ?? "";
   assert.ok(out.length <= UNGATED_MAX, String(out.length));
   assert.ok(out.endsWith("…"));
   assert.match(out.slice(0, -1).split(" ").at(-1) ?? "", /^step\d+$/);

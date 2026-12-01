@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer, reporting, unmetItems } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -54,7 +55,7 @@ const red = (output: string): GateRun => {
 };
 
 /** What an agent does in the sandbox's worktree, by its pass: `impl`, `review`, `repair` or `resolve`. Returns its final message. */
-type Agent = (worktree: string) => string | void;
+type Agent = (worktree: string) => Answer;
 
 /**
  * A project in a temp repo and a pipeline over it, with every port faked. `events` is each agent pass
@@ -96,13 +97,13 @@ const harness = () => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (opts: { name?: string; promptArgs?: Record<string, string> }) => {
+      run: async (opts: { agent?: unknown; name?: string; promptArgs?: Record<string, string> }) => {
         const name = opts.name ?? "";
         const kind = name.split("-")[0];
         events.push(kind);
         passes.push({ name, args: opts.promptArgs ?? {} });
         const before = git(path, "rev-parse", "HEAD");
-        const stdout = agents[kind]?.(path) ?? "";
+        const stdout = answer(opts.agent, agents[kind]?.(path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
         return { iterations: [], stdout, commits };
       },
@@ -275,9 +276,9 @@ test("a reviewed branch keeps its agents' unmet line and changelog lines for the
   const h = harness();
   h.agents.impl = (wt) => {
     commit(wt, "a.txt", "a\n");
-    return "<changelog>Added: a key</changelog>";
+    return reporting({ changelog: ["Added: a key"] });
   };
-  h.agents.review = () => "<unmet>The second module still uses the old rule.</unmet>";
+  h.agents.review = () => reporting({ unmet: unmetItems("The second module still uses the old rule.") });
   h.gates.push(new Error("the run was stopped"));
   await assert.rejects(h.attempt(), /the run was stopped/);
   h.agents.impl = () => assert.fail("an implement session ran on a reviewed branch");

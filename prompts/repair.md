@@ -56,11 +56,8 @@ see the whole set, and fix all of them.
   runs the gate once more and starts no further repair pass. Never write the verdict on a pass that
   commits: it is ignored there.
 - **A problem outside the ticket is not lost in prose.** For each one you found - the failure from
-  code this branch did not touch included - end your final message with a line of its own:
-
-  <followup>title - one line of evidence</followup>
-
-  with a short ticket title, then the one line that shows it is real (a test and its error, a file and
+  code this branch did not touch included - give an item of the report's `followups` field (the structured
+  report your tools ask for), as `title - one line of evidence`: a short ticket title, then the one line that shows it is real (a test and its error, a file and
   line). The orchestrator files each as a new ticket for triage, naming this ticket, so do not file it
   yourself.
 - Dependencies are already installed. Commit your fix in the style of the repo's history.
@@ -106,5 +103,5 @@ you ran. Make sure everything is committed.
 your evidence.
 
 Either way, report {{KIT_SAY}}: the last lines of each gate result, or why the failure is not this
-branch's. Keep your final message short, about 20 lines beside the tagged lines; never paste whole
+branch's. Keep your final message short, about 20 lines beside the report; never paste whole
 files or logs into it. Then output `<promise>COMPLETE</promise>`.

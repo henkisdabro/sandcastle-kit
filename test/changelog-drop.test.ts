@@ -1,5 +1,5 @@
-// A tag the agents gave that was no changelog line: a full review that restates the set also resets the
-// drop count (the implementer's message it replaces is no longer what the ticket carries), and a tag
+// A `changelog` item the agents gave that was no changelog line: a full review that restates the set also resets the
+// drop count (the implementer's report it replaces is no longer what the ticket carries), and an item
 // dropped for its length says it was too long, with its length, not that it was "not a changelog line".
 // No Docker, model or network.
 //
@@ -11,15 +11,17 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { emptyReport } from "./fake-report.ts";
 
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { addChangelog, changelogScan, CHANGELOG_MAX } = await import("../src/burndown.ts");
+const { addChangelog, saidOf, CHANGELOG_MAX } = await import("../src/burndown.ts");
 const { render, changelogSince } = await import("../src/report.ts");
 type Facts = import("../src/report.ts").Facts;
 type Project = import("../src/config.ts").Project;
 
-const tag = (...lines: string[]) => lines.map((l) => `<changelog>${l}</changelog>`).join("\n");
+/** What a pass whose report has these `changelog` items gave (`saidOf`). */
+const tag = (...lines: string[]) => saidOf([emptyReport({ changelog: lines })]).changelog;
 // 527 characters, as the ticket's implementer wrote.
 const long = `Fixed: ${"x".repeat(520)}`;
 const fresh = () => ({ count: 0, why: [] as string[] });
@@ -52,12 +54,11 @@ test("a narrow pass, or a review that gives no line, adds its drops to the earli
   assert.deepEqual(drops, { count: 3, why: ["too long (527 characters)", "holds a commit sha", "too long (527 characters)"] });
 });
 
-test("each dropped tag is told by its reason, the length first", () => {
-  const list = "<changelog>\n- Added: one\n- Fixed: two\n</changelog>";
-  const scan = changelogScan(`${tag(long)}\n${list}\n${tag("Fixed: a commit 3f2a9c1d in it", "Added: fine")}`);
+test("each dropped item is told by its reason, the length first", () => {
+  const scan = tag(long, "\n- Added: one\n- Fixed: two\n", "Fixed: a commit 3f2a9c1d in it", "Added: fine");
   assert.deepEqual(scan.why, ["too long (527 characters)", "spans list items", "holds a commit sha"]);
   assert.deepEqual(scan.lines, ["Added: fine"]);
-  assert.equal(changelogScan(tag(`Fixed: ${"x".repeat(CHANGELOG_MAX - 7)}`)).why.length, 0, "a line at the limit stays");
+  assert.equal(tag(`Fixed: ${"x".repeat(CHANGELOG_MAX - 7)}`).why.length, 0, "a line at the limit stays");
 });
 
 const facts = (over: Partial<Facts> = {}): Facts => ({
@@ -111,7 +112,7 @@ test("`report --changelog` words a length drop the same way", () => {
   assert.doesNotMatch(out, /not a changelog line/);
 });
 
-test("the pipeline hands each pass's tags to the ticket's drops and records the reasons", async () => {
+test("the pipeline hands each pass's items to the ticket's drops and records the reasons", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("../src/burndown.ts", import.meta.url), "utf8");
   assert.ok(source.includes("addChangelog(changelog, said.changelog, narrow, drops);"));

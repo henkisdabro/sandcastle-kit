@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { type Answer, answer, reporting } from "./fake-report.ts";
 import { quietly } from "./quiet.ts";
 
 // sandbox.ts, pool.ts and peaks.ts derive their directories from these at import: nothing here may touch the user's.
@@ -59,7 +60,7 @@ const harness = (tickets?: { id: string; title: string }[]) => {
     }),
   ) as Ctx["prompts"];
   const passes: { name: string; args: Record<string, string> }[] = [];
-  const agents: Record<string, (worktree: string) => string | void> = {};
+  const agents: Record<string, (worktree: string) => Answer> = {};
   const gates: GateRun[] = [];
   const book = createFollowUpBook(
     { update: () => {} },
@@ -78,12 +79,12 @@ const harness = (tickets?: { id: string; title: string }[]) => {
         const r = spawnSync("sh", ["-c", cmd], { cwd: path, encoding: "utf8" });
         return { exitCode: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
       },
-      run: async (o: { name?: string; promptArgs?: Record<string, string> }) => {
+      run: async (o: { agent?: unknown; name?: string; promptArgs?: Record<string, string> }) => {
         const name = o.name ?? "";
         const kind = name.split("-")[0];
         passes.push({ name, args: o.promptArgs ?? {} });
         const before = git(path, "rev-parse", "HEAD");
-        const stdout = agents[kind]?.(path) ?? "";
+        const stdout = answer(o.agent, agents[kind]?.(path));
         const commits = git(path, "rev-list", `${before}..HEAD`).split("\n").filter(Boolean).map((sha) => ({ sha }));
         return { iterations: [], stdout, commits };
       },
@@ -131,7 +132,7 @@ const harness = (tickets?: { id: string; title: string }[]) => {
   return { agents, gates, passes, attempt };
 };
 
-const implementing = (file: string, say: string) => (wt: string) => {
+const implementing = (file: string, say: Answer) => (wt: string) => {
   commit(wt, file, "a\n");
   return say;
 };
@@ -153,7 +154,7 @@ test("the implement pass of ticket 7, in a run of 7 and 8, is shown ticket 8's t
 
 test("a review of ticket 8 that starts after ticket 7's implementer named a follow-up is shown that title", async () => {
   const h = harness([SEVEN, EIGHT]);
-  h.agents.impl = implementing("a.txt", `<followup>${NAMED} - evidence</followup>`);
+  h.agents.impl = implementing("a.txt", reporting({ followups: [`${NAMED} - evidence`] }));
   h.agents.review = () => "All criteria met.";
   h.gates.push(GREEN);
   await h.attempt(SEVEN);
