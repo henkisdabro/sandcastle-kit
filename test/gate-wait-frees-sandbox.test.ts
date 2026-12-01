@@ -27,14 +27,14 @@ test("a lease moved to the uncounted lock lets a third lease take a numbered slo
   void leaseSlot("sandboxes", "alpha #3", undefined, POLL).then((lease) => (third = lease));
   await steady(() => third === undefined, "both numbered slots are held: the third lease waits");
 
-  const waiting = uncountSlot(first, "alpha #1 gates");
+  const waiting = uncountSlot(first, "alpha #1 gates")!;
   await until(() => third !== undefined, "the third lease to take the freed numbered slot");
 
   assert.equal(usage(), "sandboxes 3/2 (1 waiting for a gates slot, outside the limit) · gates 0/1");
   assert.equal(members().find((m) => m.run === RUN_ID)?.held, 2, "the run's held count is the numbered slots");
   assert.equal(mine(), 2);
   assert.deepEqual(liveSlots("sandboxes", undefined, true).map((l) => l.label).sort(), ["alpha #1 gates", "alpha #2", "alpha #3"]);
-  assert.deepEqual(locks().filter((f) => f.startsWith("sandboxes-")).map((f) => f.replace(RUN_ID, "<run>")), ["sandboxes-0.lock", "sandboxes-1.lock", "sandboxes-waiting-<run>-0.lock"], "named so the status view's sandboxes-*.lock count reads it");
+  assert.deepEqual(locks().filter((f) => f.startsWith("sandboxes-")), ["sandboxes-0.lock", "sandboxes-1.lock", "sandboxes-waiting-0.lock"], "a numbered place (machine-wide, #1002), named so the status view's sandboxes-*.lock count reads it");
 
   // The first lease is spent: releasing it again frees nothing of the third's.
   first.release();
@@ -54,7 +54,7 @@ test("an uncounted lock is no part of the run's shares or the slot kept for land
   pool.joinPool("alpha", 2, 2);
   other("beta", { demand: 2, held: 0, since: Date.now() + 10_000 });
   const first = await leaseSlot("sandboxes", "alpha #1", undefined, POLL, undefined, false, true);
-  const waiting = uncountSlot(first, "alpha #1 gates");
+  const waiting = uncountSlot(first, "alpha #1 gates")!;
   assert.equal(members().find((m) => m.run === RUN_ID)?.held, 0);
   const second = await leaseSlot("sandboxes", "alpha #2", undefined, POLL, undefined, false, true);
   assert.equal(usage(), "sandboxes 2/2 (1 waiting for a gates slot, outside the limit) · gates 0/1");
@@ -70,7 +70,7 @@ test("a dead holder's uncounted lock counts for nothing, and the next one taken 
   assert.equal(usage(), "sandboxes 1/2 · gates 0/1");
   assert.deepEqual(liveSlots("sandboxes", undefined, true).map((l) => l.label), ["alpha #1"]);
 
-  const waiting = uncountSlot(first, "alpha #1 gates");
+  const waiting = uncountSlot(first, "alpha #1 gates")!;
   assert.equal(existsSync(dead), false, "swept by the next uncounted lock taken");
   assert.equal(usage(), "sandboxes 1/2 (1 waiting for a gates slot, outside the limit) · gates 0/1");
   waiting.release();

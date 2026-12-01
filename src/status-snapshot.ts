@@ -682,7 +682,7 @@ export const readPool = async (env: NodeJS.ProcessEnv, signal: AbortSignal): Pro
     const command = await commandOf(pid, env, signal);
     alive.set(pid, command === UNANSWERED || isKit(command));
   }
-  // `<pool>-waiting-<run>-<n>.lock` is a sandbox moved off the count while it waits for, and then holds, a gates slot
+  // `<pool>-waiting-<place>.lock` is a sandbox moved off the count while it waits for, and then holds, a gates slot
   // (src/pool.ts `uncountSlot`): counted apart, so the gauge keeps to the limit as the run's start line does.
   const live = (pool: string) => [...owners].filter(([f, pid]) => f.startsWith(`${pool}-`) && alive.get(pid));
   const outside = (pool: string) => live(pool).filter(([f]) => f.startsWith(`${pool}-waiting-`)).length;

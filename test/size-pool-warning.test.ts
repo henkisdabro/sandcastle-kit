@@ -44,41 +44,44 @@ const reading = (over: Partial<Readers> = {}): Readers => ({
   now: () => NOW,
   ...over,
 });
-// Gate anon 3000 MiB, x1.1 = 3300 MiB, and no agent baseline: every sandbox at 3300 MiB, so 2 fit (6600 MiB).
+// Gate anon 3000 MiB, x1.1 = 3300 MiB, and no agent baseline: every sandbox at 3300 MiB, so 1 gate and its waiting container fit (6600 MiB), and no more.
 const measured = { peaks: () => ten(peak(5253, 3000)) };
-// The same gate with an agent baseline of 500 MiB (550 with the margin): 2 gates + floor(1387.2 / 550) = 4.
+// The same gate with an agent baseline of 500 MiB (550 with the margin): 1 gate + its waiting container + floor(1387.2 / 550) = 2 more: 3.
 const withAgent = { peaks: () => ten(peak(5253, 3000, 500)) };
 
 test("the default 6 and 2 priced at the gate's anon figure warn, naming what they need, what the VM has and the key", () => {
   const lines = poolWarnings(reading(measured), {}, {});
   assert.equal(lines.length, 1);
-  // 2 x 3300 + 4 x 3300 MiB = 19800 MiB = 19.34 GiB.
-  assert.match(lines[0], /^maxSandboxes 6 \(default\) with maxGates 2 \(default\) needs about 19\.34 GiB \(2 gates x 3\.22 GiB \+ 4 x 3\.22 GiB\), above the 7\.8 GiB this VM has/);
-  assert.match(lines[0], /recommends maxSandboxes 2 and maxGates 2/);
-  assert.ok(lines[0].includes(`set "maxSandboxes": 2 in ${join(config, "sandcastle-kit", "config.json")}`), lines[0]);
-  assert.ok(!lines[0].includes(`"maxGates"`), `the gates are at the recommendation: ${lines[0]}`);
+  // 2 gates + the 2 containers waiting for a gates slot outside the count + 4 more, all at 3300 MiB: 8 x 3300 MiB = 26400 MiB = 25.78 GiB.
+  assert.match(lines[0], /^maxSandboxes 6 \(default\) with maxGates 2 \(default\) needs about 25\.78 GiB \(2 gates x 3\.22 GiB \+ 2 waiting for a gates slot x 3\.22 GiB \+ 4 x 3\.22 GiB\), above the 7\.8 GiB this VM has/);
+  assert.match(lines[0], /recommends maxSandboxes 1 and maxGates 1/);
+  assert.ok(lines[0].includes(`set "maxSandboxes": 1 in ${join(config, "sandcastle-kit", "config.json")}`), lines[0]);
+  assert.ok(lines[0].includes(`"maxGates": 1`), `the gates are above the recommendation too: ${lines[0]}`);
 });
 
 test("too many gates for the memory warn too, naming maxGates", () => {
-  const lines = poolWarnings(reading(withAgent), {}, { maxSandboxes: 4, maxGates: 3 });
+  const lines = poolWarnings(reading(withAgent), {}, { maxSandboxes: 3, maxGates: 3 });
   assert.equal(lines.length, 1);
-  // 3 x 3300 + 1 x 550 MiB = 10450 MiB = 10.21 GiB.
-  assert.match(lines[0], /needs about 10\.21 GiB \(3 gates x 3\.22 GiB \+ 1 x 0\.54 GiB\)/);
-  assert.match(lines[0], /set "maxGates": 2 in /);
+  // 3 gates + 3 waiting containers at 3300 MiB = 19800 MiB = 19.34 GiB, and no sandbox beside them.
+  assert.match(lines[0], /needs about 19\.34 GiB \(3 gates x 3\.22 GiB \+ 3 waiting for a gates slot x 3\.22 GiB \+ 0 x 0\.54 GiB\)/);
+  assert.match(lines[0], /set "maxGates": 1 in /);
   assert.ok(!lines[0].includes(`"maxSandboxes"`), lines[0]);
 });
 
 test("a pool the priced figures fit, from config.json or the environment, does not warn", () => {
-  assert.deepEqual(poolWarnings(reading(measured), {}, { maxSandboxes: 2, maxGates: 2 }), []);
-  assert.deepEqual(poolWarnings(reading(measured), { SANDCASTLE_MAX_SANDBOXES: "2" }, {}), []);
-  assert.deepEqual(poolWarnings(reading(withAgent), {}, { maxSandboxes: 4, maxGates: 2 }), []);
-  // More gates than sandboxes never run at once: 2 sandboxes with 3 gates are 2 gates' worth.
-  assert.deepEqual(poolWarnings(reading(measured), {}, { maxSandboxes: 2, maxGates: 3 }), []);
+  // 1 sandbox and 1 container waiting for a gates slot: 2 x 3300 MiB = 6600 MiB.
+  assert.deepEqual(poolWarnings(reading(measured), {}, { maxSandboxes: 1, maxGates: 1 }), []);
+  assert.deepEqual(poolWarnings(reading(measured), { SANDCASTLE_MAX_SANDBOXES: "1", SANDCASTLE_MAX_GATES: "1" }, {}), []);
+  // 1 gate + 1 waiting at 3300 MiB + 2 x 550 MiB = 7700 MiB, under the 7987.2 MiB usable.
+  assert.deepEqual(poolWarnings(reading(withAgent), {}, { maxSandboxes: 3, maxGates: 1 }), []);
+  // More gates than sandboxes never run at once, but each gate still has a waiting container outside the count:
+  // 1 gate + 2 waiting is 3 x 3300 MiB = 9900 MiB.
+  assert.equal(poolWarnings(reading(measured), {}, { maxSandboxes: 1, maxGates: 2 }).length, 1);
 });
 
 test("a limit from the environment says to change the variable, not config.json", () => {
-  const [line] = poolWarnings(reading(measured), { SANDCASTLE_MAX_SANDBOXES: "4" }, {});
-  assert.match(line, /^maxSandboxes 4 \(environment SANDCASTLE_MAX_SANDBOXES\) with maxGates 2 \(default\)/);
+  const [line] = poolWarnings(reading(measured), { SANDCASTLE_MAX_SANDBOXES: "4", SANDCASTLE_MAX_GATES: "1" }, {});
+  assert.match(line, /^maxSandboxes 4 \(environment SANDCASTLE_MAX_SANDBOXES\) with maxGates 1 \(environment SANDCASTLE_MAX_GATES\)/);
   assert.match(line, /change or unset SANDCASTLE_MAX_SANDBOXES/);
   assert.ok(!line.includes("config.json"), line);
 });

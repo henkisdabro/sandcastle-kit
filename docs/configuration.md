@@ -138,7 +138,7 @@ in the other, and Claude Code spends the API key first: `sandcastle doctor` then
 
 | Key | Default | |
 |---|---|---|
-| `maxSandboxes`, `maxGates` | `6`, `2` | Machine-wide limits across all projects ([Concurrency](concurrency.md#-concurrency)); `SANDCASTLE_MAX_*` overrides them |
+| `maxSandboxes`, `maxGates` | `6`, `2` | Machine-wide limits across all projects ([Concurrency](concurrency.md#-concurrency)); `SANDCASTLE_MAX_*` overrides them. `maxGates` also caps, across every live run, the sandboxes of tickets that only wait for a gates slot and so sit outside `maxSandboxes`: the pool is `maxSandboxes + maxGates` containers, which `sandcastle size` prices |
 | `keepAwake` | `true` | `false` lets the machine sleep during runs ([Sleep](running.md#-sleep)) |
 | `herdr.clickHint` | `"auto"` | `"ctrl"` or `"cmd"`: the key the status view's hint names for a click on a ticket, in place of the one sensed from your terminal (`"auto"`); `SANDCASTLE_CLICK_HINT` overrides it ([The Herdr plugin](herdr.md#the-herdr-plugin)). `herdr` holds no other key |
 | `updateCheck` | `true` | `false` stops `sandcastle doctor` and the idle mark looking up the kit's newest release (`git ls-remote --tags` on the kit checkout's `origin`, at most once in six hours; nothing is fetched) |
