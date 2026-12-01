@@ -348,7 +348,7 @@ Sandcastle keeps for uncommitted files is locked again against a prune - and the
 gives the ticket's slot back (`leaseSlot`); `park.resume` leases a slot again (a landing that waits
 for one goes first, `slotTurn`) and opens a fresh sandbox on the same branch
 (`timed(..., "setup", ...)`, which reuses a kept worktree), so the pass begins from the ticket's own
-state in the pipeline: the phases done, the changelog and unmet lines, the reviewers' reports are
+state in the pipeline: the phases done, the changelog lines and unmet items, the reviewers' reports are
 all still there, and nothing is run twice.
 The attempt begins in the slot its worker leased (slot first, `at.slot`) and asks for a juncture,
 `"start"`, before the pipeline opens a sandbox, giving the slot back while paused; with no slot (the

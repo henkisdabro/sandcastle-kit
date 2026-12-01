@@ -67,7 +67,7 @@ export const harness = (gateOf: (id: string) => (GateRun | Error)[], baseRun: Ga
   const baseRuns: string[] = [];
   const toldRed: string[][] = [];
   const lines: string[] = [];
-  // What the passes' `<followup>` lines reached the run's book as (`ctx.followUps`).
+  // What the passes' `followups` items reached the run's book as (`ctx.followUps`).
   const followUps: import("../src/burndown.ts").FollowUp[] = [];
   const gates = new Map<string, (GateRun | Error)[]>();
   // Every agent pass's name, in order, and the ticket's notes (`ctx.notes`: a hold's text is here).
