@@ -1,5 +1,5 @@
 // `sandcastle init` gitignores .sandcastle/triage/, where the queue action's subagents persist
-// their results; otherwise they show as untracked and a run's clean-tree check refuses to start.
+// their results; otherwise they show as untracked and a `git add -A` would commit them.
 // A throwaway repo, no Docker and no model calls.
 //
 //   pnpm test:file test/triage-dir.test.ts

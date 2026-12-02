@@ -4,11 +4,11 @@
 import { type ChildProcess, execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { IterationUsage, LoggingOption } from "@ai-hero/sandcastle";
 import { CROSS_REVIEW, CROSS_REVIEW_MODEL, IMPL_MODEL, MODELS_LINE, REVIEW_MODEL } from "./agents.ts";
-import { LOCAL_CONFIG_PATH, type Project } from "./config.ts";
+import type { Project } from "./config.ts";
 import { assertBaseHasCommit, type Gate, LANDING, LANDING_GATES } from "./gates.ts";
 import { refOf, type Tracker } from "./tracker.ts";
 import { herdr, herdrJson, runsStatus, STATUS_COMMAND, statusPaneRecord } from "./herdr.ts";
@@ -302,20 +302,26 @@ export const gitLeftovers = (root: string): { file: string; what: string }[] => 
 export const leftoverSteps = (left: { file: string; what: string }[]) =>
   `Once no git process is running, ${left.map((l) => (l.file.endsWith("index.lock") ? `remove ${l.file}` : "run `git merge --abort`")).join(", then ")}, then run again.`;
 
-// An untracked .sandcastle/config.local.json (a clone's own run settings) is the one dirty file a person
-// means to keep: the fix is to ignore it, not to commit it. `.sandcastle/.gitignore` when that file is the
-// user's to change, else the exclude file - by the path git resolves, as `.git` is a file in a linked worktree.
-const localConfigHint = (root: string, dirty: string[]): string => {
-  if (!dirty.some((l) => l.startsWith("?? ") && l.endsWith(LOCAL_CONFIG_PATH))) return "";
-  let exclude: string;
-  try {
-    exclude = resolve(root, sh("git", ["rev-parse", "--git-path", "info/exclude"], root));
-  } catch {
-    exclude = join(root, ".git/info/exclude");
-  }
-  // Quoted only when it has to be, so a path with a space still runs.
-  const path = /^[\w@%+=:,./-]+$/.test(exclude) ? exclude : `'${exclude.replaceAll("'", "'\\''")}'`;
-  return `\n${LOCAL_CONFIG_PATH} is a clone's own run settings, not meant to be committed. Ignore it with a \`config.local.json\` line in .sandcastle/.gitignore, or, for a clone whose ignore file is not yours to change: echo ${LOCAL_CONFIG_PATH} >> ${path}`;
+// The files under .sandcastle/ the kit reads from the project or from a branch. Untracked, one would be
+// missing on main and in every worktree, so it refuses a start like any other dirty file.
+const KIT_READS = [".sandcastle/config.ts", ".sandcastle/rules.md", ".sandcastle/Dockerfile", ".sandcastle/.gitignore"];
+
+// What of `dirtyFiles` refuses a start. An untracked path strictly under .sandcastle/ passes: every landing is
+// held from that directory (a default protected path), so no merge writes there and an untracked file cannot
+// clash with one. A tracked change there, the directory untracked as a whole (`?? .sandcastle/`), and an
+// untracked file the kit reads (KIT_READS, plus the config's `rules` and `dockerfile` paths in `reads`) still refuse.
+// Porcelain paths are relative to the repository root: in a project below it (`?? sub/.sandcastle/x`) nothing
+// matches and the line refuses, which is safe. A quoted path (git quotes unusual characters) refuses as well,
+// so nothing passes on a misread.
+export const blockingDirtyFiles = (lines: string[], reads: string[] = []): string[] => {
+  const kept = new Set([...KIT_READS, ...reads.map((r) => posix.normalize(r.replaceAll("\\", "/")))]);
+  return lines.filter((l) => {
+    if (!l.startsWith("?? ")) return true;
+    const path = l.slice(3);
+    if (!path.startsWith(".sandcastle/") || path === ".sandcastle/" || path.startsWith('"')) return true;
+    // git prints a wholly untracked directory once (`?? .sandcastle/prompts/`): it refuses when a file the kit reads is inside it.
+    return path.endsWith("/") ? [...kept].some((k) => k.startsWith(path)) : kept.has(path);
+  });
 };
 
 // Every merge lands in the primary checkout, so it has to be clean and on the base branch.
@@ -342,16 +348,21 @@ export const assertCleanBase = (project: Project) => {
     born = false;
   }
   if (!born) assertBaseHasCommit(project);
-  const dirty = dirtyFiles(project.root);
+  const all = dirtyFiles(project.root);
+  const dirty = blockingDirtyFiles(all, [project.rules, project.dockerfile].filter((r): r is string => typeof r === "string"));
   if (dirty.length > 0) {
     const shown = dirty.slice(0, 10).map((l) => `  ${l}`);
     if (dirty.length > 10) shown.push(`  ... and ${dirty.length - 10} more`);
     throw new CheckoutRefusal(
-      `NOT STARTED: the working tree is dirty. The run merges into it - commit or stash first.\n${shown.join("\n")}${localConfigHint(project.root, dirty)}`,
+      `NOT STARTED: the working tree is dirty. The run merges into it - commit or stash first.\n${shown.join("\n")}`,
       "the working tree is dirty",
       // `git status --porcelain`'s two status letters and a space, then the path.
       dirty.map((l) => l.slice(3)),
     );
+  }
+  const passed = all.filter((l) => !dirty.includes(l)).map((l) => l.slice(3));
+  if (passed.length > 0) {
+    console.log(`Untracked under .sandcastle/, left as they are (no landing writes there): ${passed.slice(0, 5).join(", ")}${passed.length > 5 ? `, and ${passed.length - 5} more` : ""}`);
   }
   const branch = sh("git", ["rev-parse", "--abbrev-ref", "HEAD"], project.root);
   if (branch !== project.baseBranch) {

@@ -119,8 +119,8 @@ Declining is not skipping: every step still runs its check, and only the asking 
       `hookTests`, propose tests as in init.md step 4, then `sandcastle gates`.
    6. **Ignored paths.** If `.sandcastle/.gitignore` lacks any of `.env`, `logs/`, `worktrees/`,
       `.run/`, `triage/`, `config.local.json`, append the missing ones (commit it with the other
-      project changes in step 4). Without them, files the kit writes show as untracked and a run's
-      clean-tree check refuses to start. For a clone whose `.sandcastle/.gitignore` is not the
+      project changes in step 4). Without them, files the kit writes show as untracked in `git status`
+      (a run still starts with them, but a `git add -A` would commit them). For a clone whose `.sandcastle/.gitignore` is not the
       user's to change, `config.local.json` goes in the exclude file instead: `echo
       .sandcastle/config.local.json >> "$(git rev-parse --git-path info/exclude)"`.
    7. **Leftovers.** `git branch --list 'agent/*'` and `git worktree list`: if either holds

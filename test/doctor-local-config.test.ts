@@ -1,5 +1,5 @@
 // A clone's own `.sandcastle/config.local.json`: doctor names the file and the keys it set, and gives a
-// FIX when git would show it as untracked (a run's clean-tree check then refuses to start), naming the
+// FIX when git would show it as untracked (so a `git add -A` would commit it), naming the
 // ignore line and the exclude file git resolves. No file, no line.
 // A temp repo; doctor's machine checks may fail around it; no network needed for these lines.
 //
