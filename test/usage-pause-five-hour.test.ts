@@ -184,18 +184,27 @@ test("an answer with no five_hour key at all still says once that the 5-hour win
 
 test("top-level window objects win over limits", async () => {
   const reset = new Date(FIVE_RESET * 1000).toISOString();
-  await answering(captured({ five_hour: { utilization: 42, resets_at: reset } }), async () => {
+  // `limits` says otherwise about the weekly window, so a reading taken from it shows.
+  const limits = [{ kind: "weekly_all", percent: 50, resets_at: "2026-12-09T22:00:00+00:00", is_active: true }];
+  await answering(captured({ five_hour: { utilization: 42, resets_at: reset }, limits }), async () => {
     assert.deepEqual(await usageEndpointWindows(env, noLogin), { windows: { fiveHour: { percent: 42, resetsAt: FIVE_RESET }, week: { percent: 1, resetsAt: WEEKLY_RESET_SECONDS } } });
   });
 });
 
 test("an answer with limits only gives the weekly window from weekly_all, and skips an inactive item", async () => {
   const limits = [
-    { kind: "weekly_scoped", percent: 99, resets_at: "2026-12-09T22:00:00+00:00", is_active: false },
+    // Ahead of the active one, so a reading that kept it would take it for the weekly window.
+    { kind: "weekly_all", percent: 99, resets_at: "2026-12-09T22:00:00+00:00", is_active: false },
+    { kind: "weekly_scoped", percent: 98, resets_at: "2026-12-09T22:00:00+00:00", is_active: false },
     { kind: "weekly_all", percent: 7, resets_at: WEEKLY_RESET, is_active: true },
   ];
   await answering({ limits }, async () => {
     assert.deepEqual(await usageEndpointWindows(env, noLogin), { windows: { week: { percent: 7, resetsAt: WEEKLY_RESET_SECONDS } } });
+  });
+  await answering({ limits }, async () => {
+    const line = await usageLine(env, noLogin);
+    assert.match(line!, /^Plan usage: seven_day 7% \(/, line);
+    assert.doesNotMatch(line!, /weekly_scoped|99%|98%/);
   });
 });
 
