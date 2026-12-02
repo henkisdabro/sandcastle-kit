@@ -118,6 +118,14 @@ test("an untracked file the config names as its rules or dockerfile refuses the 
   assert.deepEqual(blockingDirtyFiles(dirtyFiles(root)), []);
 });
 
+test("an untracked directory under .sandcastle/ holding the config's rules file refuses the start", () => {
+  const { root } = projectRepo();
+  put(root, ".sandcastle/prompts/rules.md");
+  assert.deepEqual(dirtyFiles(root), ["?? .sandcastle/prompts/"]);
+  assert.deepEqual(blockingDirtyFiles(dirtyFiles(root), [".sandcastle/prompts/rules.md"]), ["?? .sandcastle/prompts/"]);
+  assert.deepEqual(blockingDirtyFiles(dirtyFiles(root), [".sandcastle/other/rules.md"]), []);
+});
+
 test("an untracked file at the root refuses the start and is listed", () => {
   const { root } = projectRepo();
   put(root, "notes.md");

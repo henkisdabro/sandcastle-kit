@@ -319,7 +319,8 @@ export const blockingDirtyFiles = (lines: string[], reads: string[] = []): strin
     if (!l.startsWith("?? ")) return true;
     const path = l.slice(3);
     if (!path.startsWith(".sandcastle/") || path === ".sandcastle/" || path.startsWith('"')) return true;
-    return kept.has(path);
+    // git prints a wholly untracked directory once (`?? .sandcastle/prompts/`): it refuses when a file the kit reads is inside it.
+    return path.endsWith("/") ? [...kept].some((k) => k.startsWith(path)) : kept.has(path);
   });
 };
 

@@ -69,8 +69,8 @@ optional, untracked `.sandcastle/config.local.json` holds your own run settings,
   (`{ "autonomy": null }` runs at the default level).
 - **Keep it ignored.** A run refuses to start on a dirty tree, untracked files included, but an
   untracked file under `.sandcastle/` does not count, so `config.local.json` never blocks a start.
-  Close-out notes belong in the gitignored `.sandcastle/logs/` (see `docs/running.md`).
   Ignoring it is still right, so it is never committed by accident.
+  Close-out notes belong in the gitignored `.sandcastle/logs/` (see `docs/running.md`).
   `sandcastle init` writes `config.local.json` to `.sandcastle/.gitignore`, and `sandcastle doctor`
   adds it to an older project's.
   For a clone that cannot commit that file, ignore it in `.git/info/exclude`, by the path git

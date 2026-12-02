@@ -1,6 +1,6 @@
 // An untracked `.sandcastle/config.local.json` holds a clone's own run settings, merged over the committed
 // `.sandcastle/config.ts`: environment > config.local.json > config.ts > default. Plain JSON, an allowlist
-// of run settings, refusals that name the file and the dotted key, and kept out of the clean-tree check.
+// of run settings, refusals that name the file and the dotted key, and kept out of `git status` by init.
 // Temp project directories and temp git repos; no Docker and no model calls.
 //
 //   pnpm test:file test/config-local.test.ts
