@@ -15,6 +15,7 @@ import { hostIdentityParts, shq } from "./generated.ts";
 import { pinnedHooksPath } from "./hooks-path.ts";
 import { commandOf, KIT_CACHE } from "./live-runs.ts";
 import { kitRunning } from "../mod/hooks/run-live.ts";
+import { parseOomCounts, type OomCounts } from "./peaks.ts";
 import { withLock } from "./pool.ts";
 import { hideFromGates, KIT_CREDENTIALS, unlockWorktree, withholdFromGates } from "./worktree-lock.ts";
 import { resolveVersions, type Versions } from "./versions.ts";
@@ -1355,19 +1356,20 @@ export const memoryText = (bytes: number) => (bytes < 2 ** 30 ? `${Math.round(by
 // `memory.max`. A kill with no rise in `oom` is the VM's: it ran out, and picked this sandbox's process.
 const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
 
-/** The sandbox's `oom` and `oom_kill` counts so far (`OomCounts`), or undefined where the kernel gives none (cgroup v1) or the read fails. */
-export type OomCounts = { oom: number; kills: number };
+/** The sandbox's `oom` and `oom_kill` counts so far (`OomCounts`, parsed in `peaks.ts`), or undefined where the kernel gives none (cgroup v1) or the read fails. */
+export type { OomCounts };
 export const oomKills = async (sandbox: { exec(cmd: string): Promise<{ exitCode: number; stdout: string }> }): Promise<OomCounts | undefined> => {
   try {
     const r = await sandbox.exec(`cat ${MEMORY_EVENTS} 2>/dev/null`);
     const text = r.exitCode === 0 ? String(r.stdout ?? "") : "";
-    const kills = /^oom_kill (\d+)$/m.exec(text);
-    const oom = /^oom (\d+)$/m.exec(text);
-    return kills && oom ? { oom: Number(oom[1]), kills: Number(kills[1]) } : undefined;
+    return parseOomCounts(text);
   } catch {
     return undefined;
   }
 };
+
+/** Whether the sandbox's own limit killed a process between two readings: `oom_kill` rose and so did `oom`. `oomNote` and the gates agree on it here. */
+export const oomAtOwnLimit = (before: OomCounts | undefined, after: OomCounts | undefined): boolean => !!before && !!after && after.kills > before.kills && after.oom > before.oom;
 
 /**
  * What a gate or pass says when the kernel killed a process of the sandbox while it ran: undefined when it did not (or
@@ -1377,7 +1379,7 @@ export const oomKills = async (sandbox: { exec(cmd: string): Promise<{ exitCode:
 export const oomNote = (before: OomCounts | undefined, after: OomCounts | undefined, bytes: number | false | undefined): string | undefined => {
   if (!before || !after || after.kills <= before.kills) return undefined;
   const what = after.kills - before.kills === 1 ? "a process" : `${after.kills - before.kills} processes`;
-  return after.oom > before.oom
+  return oomAtOwnLimit(before, after)
     ? `out of memory: killed ${what} at the sandbox's ${bytes ? `${memoryText(bytes)} ` : ""}limit (\`memory\` in the project config sets it)`
     : `out of memory: the VM ran out and killed ${what} here (lower maxSandboxes, or give the VM more memory)`;
 };

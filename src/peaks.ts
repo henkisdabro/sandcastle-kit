@@ -47,6 +47,8 @@ import { KIT_CACHE, real } from "./live-runs.ts";
 export const PEAKS_FILE = join(KIT_CACHE, "peaks.jsonl");
 const MEMORY_PEAK = "/sys/fs/cgroup/memory.peak";
 const MEMORY_STAT = "/sys/fs/cgroup/memory.stat";
+const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
+const MEMORY_MAX = "/sys/fs/cgroup/memory.max";
 const MEMORY_PRESSURE = "/sys/fs/cgroup/memory.pressure";
 const CPU_PRESSURE = "/sys/fs/cgroup/cpu.pressure";
 const MACHINE_CPU_PRESSURE = "/proc/pressure/cpu";
@@ -76,12 +78,14 @@ export type Exec = { exec(cmd: string): Promise<{ exitCode: number; stdout: stri
  * carried merge), so a line without `agentMib` (base, verify, landing, every older line) is a gate peak only.
  * `sampled` marks a line whose two anon figures were read only while a phase ran (`SAMPLED`). `pressureSome` and
  * `pressureFull` are the highest `avg10` (percent) of the sandbox's memory pressure read while any phase ran. Each
- * optional figure is absent where the kernel gave none (a pressure of 0 is left off too).
+ * optional figure is absent where the kernel gave none (a pressure of 0 is left off too). `oomLimitMib` is the sandbox's
+ * own `memory.max` in MiB, recorded only when that limit killed at least one process: a gate or an agent needed more.
  */
 export type PeakLine = {
   ts: string; project: string; run: string; peakMib: number; anonMib?: number; agentMib?: number; agentAnonMib?: number; sampled?: number;
   pressureSome?: number; pressureFull?: number;
   cpuSome?: number; cpuMachine?: number; cpuEstimate?: true;
+  oomLimitMib?: number;
 };
 
 /**
@@ -102,6 +106,14 @@ export type Pressure = { some?: number; full?: number };
 
 /** A hash of the project root, as the peaks file names a project: the same project by any path (symlinks resolved) is one. */
 export const projectId = (root: string) => createHash("sha256").update(real(root)).digest("hex").slice(0, 12);
+
+/** The sandbox's `oom` and `oom_kill` counts from `memory.events`' text, or undefined when either is missing. */
+export type OomCounts = { oom: number; kills: number };
+export const parseOomCounts = (text: string): OomCounts | undefined => {
+  const kills = /^oom_kill (\d+)$/m.exec(text);
+  const oom = /^oom (\d+)$/m.exec(text);
+  return kills && oom ? { oom: Number(oom[1]), kills: Number(kills[1]) } : undefined;
+};
 
 /** The sandbox's high-water mark so far in MiB (rounded up), or undefined where the kernel gives none. */
 export const readPeakMib = async (sandbox: Exec): Promise<number | undefined> => {
@@ -416,6 +428,33 @@ export const cpuHigh = (result: unknown): boolean => {
 };
 
 /**
+ * The sandbox's own limit in MiB (rounded up) when that limit killed a process, else undefined: `oom` and `oom_kill` both
+ * above 0 (a hit of the limit can pass with no kill) and a numeric `memory.max` (`max` is no limit). Either file missing
+ * or a failed read gives undefined. The counters are cumulative over the container's life, so the close reads them once.
+ */
+export const readOomLimitMib = async (sandbox: Exec): Promise<number | undefined> => {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const limit = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), READ_LIMIT_MS);
+      timer.unref();
+    });
+    const events = await Promise.race([sandbox.exec(`cat ${MEMORY_EVENTS} 2>/dev/null`), limit]);
+    const counts = events?.exitCode === 0 ? parseOomCounts(String(events.stdout ?? "")) : undefined;
+    if (!counts || counts.oom <= 0 || counts.kills <= 0) return undefined;
+    const max = await Promise.race([sandbox.exec(`cat ${MEMORY_MAX} 2>/dev/null`), limit]);
+    const text = max?.exitCode === 0 ? String(max.stdout ?? "").trim() : "";
+    if (!/^\d+$/.test(text)) return undefined;
+    const mib = Math.ceil(Number(text) / 2 ** 20);
+    return mib > 0 ? mib : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
  * The last read of the peak, before the sandbox closes, and the sandbox's line in `peaks.jsonl`. Called once per
  * sandbox. Nothing is written when no reading was ever possible.
  */
@@ -429,6 +468,7 @@ export const recordPeak = async (sandbox: Exec, root: string, run: string = new 
   const agentAnonMib = largestAnon.agent.get(sandbox);
   const pressure = highestPressure.get(sandbox);
   const cpu = highestCpu.get(sandbox);
+  const oomLimitMib = await readOomLimitMib(sandbox);
   const line: PeakLine = {
     ts: now.toISOString(),
     project: projectId(root),
@@ -441,6 +481,7 @@ export const recordPeak = async (sandbox: Exec, root: string, run: string = new 
     ...(anonMib ? { anonMib } : {}),
     ...(agentMib ? { agentMib } : {}),
     ...(agentAnonMib ? { agentAnonMib } : {}),
+    ...(oomLimitMib ? { oomLimitMib } : {}),
   };
   try {
     mkdirSync(dirname(file), { recursive: true });
@@ -464,7 +505,7 @@ export const readPeaks = (file = PEAKS_FILE): PeakLine[] => {
     try {
       const l = JSON.parse(raw) as Partial<PeakLine>;
       if (typeof l.project === "string" && typeof l.ts === "string" && Number.isFinite(Date.parse(l.ts)) && typeof l.peakMib === "number" && l.peakMib > 0) {
-        const optional = Object.fromEntries((["anonMib", "agentMib", "agentAnonMib", "sampled", "pressureSome", "pressureFull", "cpuSome", "cpuMachine"] as const).flatMap((k) => (typeof l[k] === "number" && l[k] > 0 ? [[k, l[k]]] : [])));
+        const optional = Object.fromEntries((["anonMib", "agentMib", "agentAnonMib", "sampled", "pressureSome", "pressureFull", "cpuSome", "cpuMachine", "oomLimitMib"] as const).flatMap((k) => (typeof l[k] === "number" && l[k] > 0 ? [[k, l[k]]] : [])));
         const estimate = l.cpuEstimate === true && optional.cpuMachine ? { cpuEstimate: true as const } : {};
         lines.push({ ts: l.ts, project: l.project, run: typeof l.run === "string" ? l.run : `ts:${l.ts}`, peakMib: l.peakMib, ...optional, ...estimate });
       }
