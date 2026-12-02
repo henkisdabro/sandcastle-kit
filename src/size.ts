@@ -259,9 +259,10 @@ const MEMORY_STEP = 256 * 2 ** 20;
  * `MEMORY_HEADROOM` x the higher of the project's gate and agent anonymous figures (each the `PERCENTILE`th of at least
  * `MIN_SAMPLES` samples: the agent's only when it has them), at least `MEMORY_FLOOR_GIB`, rounded up to 256 MiB, and never
  * above the VM's memory (`vm`, bytes, when known). With too few gate samples there is no limit, and `samples` says how many
- * there are. `from` says which applies.
+ * there are. `from` says which applies. A line with `oomLimitMib` (a sandbox's own limit killed a process) in the same window of runs
+ * raises the limit to at least `MEMORY_HEADROOM` x that limit, even with too few gate samples: `raisedFromMib` names it.
  */
-export type MemoryLimit = { bytes?: number; from: "config" | "off" | "measured" | "unmeasured"; samples?: number; anonMib?: number; capped?: boolean };
+export type MemoryLimit = { bytes?: number; from: "config" | "off" | "measured" | "unmeasured"; samples?: number; anonMib?: number; capped?: boolean; raisedFromMib?: number };
 export const memoryLimit = (setting: number | false | undefined, peaks: PeakLine[], project: string, now: number, vm?: number): MemoryLimit => {
   const cap = (b: number) => (vm && vm > 0 && b > vm ? { bytes: vm, capped: true } : { bytes: b });
   if (setting === false) return { from: "off" };
@@ -270,10 +271,16 @@ export const memoryLimit = (setting: number | false | undefined, peaks: PeakLine
   // its first gate) do not leave it short while older runs have more.
   const lines = recentRuns(runsByProject(peaks).get(project) ?? [], now, (r) => r.lines.flatMap((l) => anonOf(l, "anonMib")).length).flatMap((r) => r.lines);
   const gate = figureOf(lines.flatMap((l) => anonOf(l, "anonMib")));
-  if (!gate) return { from: "unmeasured", samples: lines.flatMap((l) => anonOf(l, "anonMib")).length };
-  const anonMib = Math.max(gate.mib, figureOf(lines.flatMap((l) => anonOf(l, "agentAnonMib")))?.mib ?? 0);
-  const bytes = Math.max(MEMORY_FLOOR_GIB * GIB, Math.ceil((anonMib * MEMORY_HEADROOM * 2 ** 20) / MEMORY_STEP) * MEMORY_STEP);
-  return { ...cap(bytes), from: "measured", anonMib };
+  // A process killed at the container's own limit says it needed more than that: a gate pass's 90th percentile of narrower runs
+  // had priced the limit below what the full suite needs, and nothing raised it after the kill.
+  const killedAt = Math.max(0, ...lines.map((l) => l.oomLimitMib ?? 0));
+  const raised = killedAt > 0 ? Math.ceil((killedAt * MEMORY_HEADROOM * 2 ** 20) / MEMORY_STEP) * MEMORY_STEP : 0;
+  if (!gate && !raised) return { from: "unmeasured", samples: lines.flatMap((l) => anonOf(l, "anonMib")).length };
+  const anonMib = gate ? Math.max(gate.mib, figureOf(lines.flatMap((l) => anonOf(l, "agentAnonMib")))?.mib ?? 0) : undefined;
+  const measured = anonMib === undefined ? 0 : Math.max(MEMORY_FLOOR_GIB * GIB, Math.ceil((anonMib * MEMORY_HEADROOM * 2 ** 20) / MEMORY_STEP) * MEMORY_STEP);
+  // The kill's figure counts only where it is the higher: the gate's own figure may already be above it.
+  if (raised > measured) return { ...cap(raised), from: "measured", raisedFromMib: killedAt };
+  return { ...cap(measured), from: "measured", anonMib };
 };
 
 /**
@@ -306,6 +313,7 @@ export const memoryLine = (limit: MemoryLimit): string => {
     case "config":
       return `Sandbox memory: ${memoryText(limit.bytes!)} each (memory in the project config${capped})`;
     case "measured":
+      if (limit.raisedFromMib !== undefined) return `Sandbox memory: ${memoryText(limit.bytes!)} each (raised after a gate was killed at the ${memoryText(limit.raisedFromMib * 2 ** 20)} limit${capped}; memory in the project config sets it)`;
       return `Sandbox memory: ${memoryText(limit.bytes!)} each (${MEMORY_HEADROOM} x the ${gib2(limit.anonMib! / 1024)} GiB of anonymous memory measured${capped}; memory in the project config sets it)`;
     default:
       return `Sandbox memory: no limit (${limit.samples ?? 0} of the ${MIN_SAMPLES} gate samples a measured limit needs; memory in the project config sets one)`;

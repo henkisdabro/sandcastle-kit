@@ -226,7 +226,7 @@ const gateOnly = (project: Project): Project => {
   const info = () => (read ??= { info: readDockerInfo() }).info;
   const memory = sandboxMemory(project, info);
   console.log(memoryLine(memory));
-  return { ...project, cpus: sandboxCpus(project, "gate", { concurrency: 1, maxGates: limit("gates") }, info), memory: memory.bytes ?? false };
+  return { ...project, cpus: sandboxCpus(project, "gate", { concurrency: 1, maxGates: limit("gates") }, info), memory: memory.bytes ?? false, memoryFrom: memory.from };
 };
 
 const [command = "help", ...args] = process.argv.slice(2);

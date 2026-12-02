@@ -21,6 +21,11 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   report's fields (`unmet`, `changelog`, `followups`, `ungated`); `/sandcastle update` offers to. An
   implement pass with commits, or a Claude review, that returns without a valid report now holds
   its ticket for a person, where before it landed. (#912)
+- **A gate killed at the measured memory limit now raises that limit, and the base gates rerun
+  once with no limit.** The next measured limit is at least 1.5 x the limit that killed it, and
+  the start line says `raised after a gate was killed at the ... limit`. A `memory` that a project
+  set only to get past base gates killed at the 2 GiB floor (in `.sandcastle/config.ts` or
+  `config.local.json`) can come out, so the measured limit applies again. (#1041)
 
 ### Changed
 
@@ -41,6 +46,19 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 - `sandcastle report`, `report --run` and `report --changelog` run from a linked worktree with no
   run record of its own read the main worktree's record, and say so on stderr, instead of printing
   only "No run recorded yet." (#1035)
+- The usage pause no longer says Claude's 5-hour window "could not be read" at a run's start. The
+  usage endpoint's top-level windows are read before its `limits` list, which is now a fallback
+  that keeps each item's reset time and skips inactive items, and a window the endpoint answers
+  `null` (nothing spent in it yet) counts as idle, not unread. (#1036)
+- A gate killed at the sandbox's own memory limit now counts as needing at least that limit: the
+  sandbox's peaks line records it (`oomLimitMib`), and the next measured limit is at least 1.5 x
+  it. Base gates killed out of memory at a measured limit run once more with no limit, saying so,
+  and a green rerun lets the run go on at the raised limit. A `memory` set in the project config is
+  never rerun, and the red stands. (#1041)
+- An untracked file under `.sandcastle/` (a close-out note, say) no longer refuses a run's start as
+  a dirty working tree: the run prints one line naming it, because no landing writes there. A
+  tracked change there, a wholly untracked `.sandcastle/`, and an untracked `config.ts`,
+  `rules.md`, `Dockerfile` or `.gitignore` still refuse. (#1042)
 
 ## [0.27.0] - 2026-12-01
 

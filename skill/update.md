@@ -119,9 +119,9 @@ Declining is not skipping: every step still runs its check, and only the asking 
       `hookTests`, propose tests as in init.md step 4, then `sandcastle gates`.
    6. **Ignored paths.** If `.sandcastle/.gitignore` lacks any of `.env`, `logs/`, `worktrees/`,
       `.run/`, `triage/`, `config.local.json`, append the missing ones (commit it with the other
-      project changes in step 4). Without them, files the kit writes show as untracked and a run's
-      clean-tree check refuses to start. For a clone whose `.sandcastle/.gitignore` is not the
-      user's to change, `config.local.json` goes in the exclude file instead: `echo
+      project changes in step 4). Without them, files the kit writes show as untracked in `git
+      status` (a run still starts with them, but a `git add -A` would commit them). For a clone
+      whose `.sandcastle/.gitignore` is not the user's to change, `config.local.json` goes in the exclude file instead: `echo
       .sandcastle/config.local.json >> "$(git rev-parse --git-path info/exclude)"`.
    7. **Leftovers.** `git branch --list 'agent/*'` and `git worktree list`: if either holds
       entries no run is using, show them and offer `sandcastle clean` (never `--all` without a
@@ -221,13 +221,16 @@ Declining is not skipping: every step still runs its check, and only the asking 
        a hook the host runs that the line shows as `none` is still missing; the base check's
        WARNING names it. Nothing found and no WARNING: nothing to do.
    22. **Sandbox memory limit.** Run `sandcastle gates` and read its `Sandbox memory:` line. A
-       limit measured from the project's runs (`1.5 x the ... measured`) or set by `memory` in
-       `.sandcastle/config.ts` is kept unless a gate goes red with `out of memory: killed a process
-       at the sandbox's ... limit`: then propose raising `memory` (`"8g"`, within the VM `sandcastle
-       size` reports) or, if the suite leaks, fixing the suite; `memory: false` lifts the limit. A
-       red `out of memory: the VM ran out` is the VM's, not the limit's: propose a lower
-       `maxSandboxes` (from `sandcastle size`), never a higher `memory`. `no limit (N of the 10
-       gate samples ...)` and a green gates run: nothing to do.
+       limit measured from the project's runs (`1.5 x the ... measured`, or `raised after a gate was
+       killed at the ... limit`) or set by `memory` in `.sandcastle/config.ts` is kept unless a gate
+       goes red with `out of memory: killed a process at the sandbox's ... limit`. A kill at a
+       measured limit raises the next one on its own, and the base gates rerun once with no limit
+       (`running them once more with no memory limit`), so only a red that stays red after that
+       rerun, or one at a limit set by `memory`, needs an answer: then propose raising `memory`
+       (`"8g"`, within the VM `sandcastle size` reports) or, if the suite leaks, fixing the suite;
+       `memory: false` lifts the limit. A red `out of memory: the VM ran out` is the VM's, not the
+       limit's: propose a lower `maxSandboxes` (from `sandcastle size`), never a higher `memory`.
+       `no limit (N of the 10 gate samples ...)` and a green gates run: nothing to do.
    23. **Paths now held** (**`unheld-paths`**). A branch that changes anything under `.claude/`,
        `.vscode/`, `.devcontainer/` or `.opencode/`, `opencode.json`, or a root entry whose name
        starts with a dot (other than `.gitignore`, `.editorconfig`, `.nvmrc` and the inert few the

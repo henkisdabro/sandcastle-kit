@@ -441,6 +441,9 @@ uses (one request serves both, and it asks whether or not `USAGE_CHECK` is on).
 With both windows in the readings it makes no request and reads no credential.
 When the endpoint cannot be read, the pause judges the windows it has and says so once:
 `Usage pause: Claude's 5-hour window could not be read (...); the pause judges the windows it has.`
+A window the endpoint answers `null` (a 5-hour window is not open until something is spent in it)
+is idle, not unread: nothing is spent there, so the pause judges nothing for it and says no line,
+and it asks again after ten minutes, when the window may have opened and carry its reset time.
 A Codex window (the cross-review's plan) never pauses the run: the cross-review is a second
 opinion, not a gate, so while a Codex window is at the percent and not yet reset the ticket's
 cross-review is skipped, the run prints `#7: cross-review skipped - Codex 5-hour usage 98%, resets
@@ -569,6 +572,13 @@ the next turn gates the base first), and **a usage limit or a stopped run**.
 A turn the checkout refuses to start ends it too, with the cause `turn <N> could not start: the
 working tree is dirty (<files>)` (or `not on <base> (found <branch>)`, or `git left something
 half-done (<file>)`).
+An untracked file under `.sandcastle/` (a close-out note, say) does not count as a dirty tree: every
+landing is held from that directory, so no merge writes there, and the run starts with one line,
+`Untracked under .sandcastle/, left as they are (no landing writes there): <paths>`.
+A tracked change there, an untracked `config.ts`, `rules.md`, `Dockerfile` or `.gitignore` (or the
+files the config's `rules` and `dockerfile` name), and a `.sandcastle/` that is untracked as a whole
+still refuse.
+Close-out notes belong in `.sandcastle/logs/`, which is gitignored.
 A hard cap of 20 turns is the backstop.
 After the last turn it prints one line for the whole run, and keeps it in the run record, so the
 closing summary `sandcastle report` prints shows it in its Run section:
