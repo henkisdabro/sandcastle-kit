@@ -231,6 +231,10 @@ This continues SKILL.md: run its "Before every action" first.
    refused (`turn 2 could not start: the working tree is dirty (<files>)`, or the wrong branch, or git's
    leftovers) is such a cause, in the summary's Run section at every level: quote it, and say the run exited 0
    on a green merged base - the files are someone's edit to commit or stash before the next `sandcastle run`.
+   An untracked file under `.sandcastle/` (a close-out note, say) is not one: a run starts with it and prints
+   one line naming it, because no landing writes there. Put close-out notes in `.sandcastle/logs/`, which is
+   gitignored. A tracked change there, or an untracked `config.ts`, `rules.md`, `Dockerfile` or `.gitignore`,
+   still refuses.
 
    **A shorter hand-back, when the user asked for one.** If the user has asked for a short or plain
    hand-back - in this conversation, or as a standing preference in their own memory or
