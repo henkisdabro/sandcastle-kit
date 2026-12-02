@@ -3595,8 +3595,8 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
   // Said at the first reading, as no sandbox is open yet: early in the run, with the base gates.
   onNoPsi(() => console.log("Memory pressure: the sandboxes' kernel has no PSI (no /sys/fs/cgroup/memory.pressure), so none is recorded this run; the closing summary and `sandcastle size` show none, which is not the same as no pressure."), turn?.psi);
   // The project as the gate-only sandboxes see it; `project` from here is a ticket's.
-  const gateProject = { ...project, cpus: gateCpus, memory: memoryBytes };
-  project = { ...project, cpus: ticketCpus, memory: memoryBytes };
+  let gateProject = { ...project, cpus: gateCpus, memory: memoryBytes, memoryFrom: memory.from };
+  project = { ...project, cpus: ticketCpus, memory: memoryBytes, memoryFrom: memory.from };
   // The measured anonymous memory says the pool is larger than the VM fits: said here, where the run's cost is read, and not only in doctor.
   for (const line of poolWarningsNow(() => info)) console.log(`warning: ${line}`);
   // Another live run shares the pool: say how it is split, before the estimate that divides by this run's share.
@@ -3980,7 +3980,18 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
   else {
     try {
       // Checked against the start's reading before its sandbox opens; closed behind a reading of its own (`gateBase`).
-      baseGateMs = gateMs(await timed("", "base gates", () => requireGreenBase(gateProject, image, planFile, !turn?.forceBaseGates, runId, undefined, (when) => assertGitUnchanged(project, atStart, when))));
+      const baseGates = await timed("", "base gates", () => requireGreenBase(gateProject, image, planFile, !turn?.forceBaseGates, runId, undefined, (when) => assertGitUnchanged(project, atStart, when)));
+      baseGateMs = gateMs(baseGates);
+      // A measured limit killed a gate and the rerun with no limit went green: the first sandbox's peaks line says so
+      // (`oomLimitMib`), so the limit is resolved again and the rest of the run takes it. `memory: undefined`, not the bytes:
+      // a number reads as the config's and never reads the peaks.
+      if (baseGates?.rerunWithoutLimit && project.memoryFrom === "measured") {
+        const raised = sandboxMemory({ ...project, memory: undefined }, () => info);
+        const raisedBytes: number | false = raised.bytes ?? false;
+        sayStart(memo, "memory", memoryLine(raised));
+        gateProject = { ...gateProject, memory: raisedBytes, memoryFrom: raised.from };
+        project = { ...project, memory: raisedBytes, memoryFrom: raised.from };
+      }
     } catch (error) {
       // The closing summary names the red gates from the record; the stage stays "base gates".
       if (error instanceof BaseRedError) run.update({ baseGates: error.baseGates });

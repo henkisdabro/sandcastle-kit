@@ -14,6 +14,7 @@ import { CLAUDE_CODE_TOOLS, managedDenied, nearestTool } from "./claude-tools.ts
 import { nearest, OperatorError } from "./errors.ts";
 import { isClaudeSetting } from "./versions.ts";
 import { hostKey } from "./host-path.ts";
+import type { MemoryLimit } from "./size.ts";
 import { KIT_CREDENTIALS as AGENT_CREDENTIALS } from "./worktree-lock.ts";
 
 /** Tickets at once when neither `CONCURRENCY` nor the project's `concurrency` says. */
@@ -256,6 +257,8 @@ export type Project = Required<Omit<ProjectConfig, "dockerfile" | "rules" | "pro
     root: string;
     /** `memory` in bytes, or `false` for no limit; unset, the run resolves the default (`memoryLimit`, src/size.ts). */
     memory?: number | false;
+    /** Where `memory` came from (`MemoryLimit["from"]`): the base gates rerun with no limit only after a kill at a `measured` one. */
+    memoryFrom?: MemoryLimit["from"];
     tracker: Resolved;
     /** The keys (dotted, such as `implement.model`) that `.sandcastle/config.local.json` set; empty without the file. */
     localKeys?: string[];

@@ -2679,7 +2679,26 @@ pass that returned with a kill under it (a test the agent started, the largest p
 console line.
 A `setup` step runs under the limit: one killed there fails the open with the step's exit 137
 (`assertSetup`), not named as out of memory.
-`test/sandbox-memory.test.ts` and `test/pipeline-oom.test.ts` hold it.
+A kill at the container's own limit is also evidence the limit was too low, which the 90th percentile of
+narrower gate passes can miss. `recordPeak` reads `memory.events` (`parseOomCounts` in `src/peaks.ts`,
+which `oomKills` shares) and `memory.max` once before the close, and with `oom` and `oom_kill` both above 0
+and a numeric `memory.max` writes `oomLimitMib` on the sandbox's line; a failed read records nothing and
+never fails the close. `memoryLimit` takes the highest `oomLimitMib` of the same window of runs and
+prices the limit at least `ceil(oomLimitMib x MEMORY_HEADROOM)` rounded up to 256 MiB, even with fewer
+than `MIN_SAMPLES` gate samples (`from: "measured"`, `raisedFromMib` set, `anonMib` unset: `memoryLine`
+checks that branch first). A project `memory` still wins outright, and the VM still caps it.
+`runGates` marks a red gate killed at the container's own limit `Failure.oomAtLimit` (from the counts,
+through `oomAtOwnLimit`, which `oomNote` uses too, never from the words of `Failure.oom`). The resolved
+limit carries where it came from as `Project.memoryFrom` (`burndown()` and `gateOnly` set it). When the
+base gates are red with an `oomAtLimit` failure and `memoryFrom` is `measured`, `requireGreenBase` says
+so and runs `gateBase` once more with `memory: false`, and uses that result for everything after; a green
+rerun returns `rerunWithoutLimit: true`. A limit from the config is the person's own: no rerun, the red
+stands. `burndown()` then resolves the limit again with `sandboxMemory({ ...project, memory: undefined })`
+(a number reads as the config's and never reads the peaks), which now sees the `oomLimitMib` line the first
+base sandbox recorded in `gateBase`'s `finally`, and puts the bytes on `project` and `gateProject` for the
+rest of the run. A `setup` step killed at the limit never reaches `runGates`, so it gets no rerun.
+`test/sandbox-memory.test.ts`, `test/oom-limit-peaks.test.ts`, `test/base-gates-oom-rerun.test.ts` and
+`test/pipeline-oom.test.ts` hold it.
 
 **CPU pressure** is read in the same `sampling` loop (the first read as a pass starts, then every
 10 s, with the same `ended` and `late` rules), as two figures. The judged one is machine-wide and read

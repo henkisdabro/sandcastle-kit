@@ -18,7 +18,7 @@ import { assertGitUnchanged, checkBeforeClose, type Exclusive, gitFingerprint, G
 import { type Hook, hooksPathLines, hooksPathOutside, hostHooks } from "./lean.ts";
 import { type MachineCpu, type PassReadings, cpuFields, cpuHigh, cpuOf, peakOf, pressureFields, pressureOf, recordPeak, samplePeak, sampling } from "./peaks.ts";
 import { type SlotClaim, withExtraSlot, withSlot } from "./pool.ts";
-import { EXEC_TAIL_CHARS, forgetFork, oomKills, oomNote, sandboxConfig, sandcastleVersion, setupFailure, sh, withContainerCpus } from "./sandbox.ts";
+import { EXEC_TAIL_CHARS, forgetFork, memoryText, oomAtOwnLimit, oomKills, oomNote, sandboxConfig, sandcastleVersion, setupFailure, sh, withContainerCpus } from "./sandbox.ts";
 import { execGate, GATE_TIMEOUT_SECONDS, KIT_CREDENTIALS, unlockWorktree, withheldFromGates } from "./worktree-lock.ts";
 import { OperatorError } from "./errors.ts";
 import { localStamp } from "./stamp.ts";
@@ -33,7 +33,9 @@ export type Gate = { name: string; pass: boolean; ms?: number; timedOut?: boolea
 // with a full run), and `rerun` holds the command the targeted run ran and its own failing tests (unset when its output
 // may have been cut). Flake judging and the landing's readers read those tests, not the first run's (`wholeTests`).
 // `oom`: the sandbox's memory limit killed a process while the gate ran (`oomNote`), said wherever the exit status is.
-export type Failure = { name: string; command: string; exitCode: number; output: string; tests?: string[]; rerun?: { command: string; tests?: string[] }; oom?: string };
+// `oomAtLimit`: that kill was the container's own limit (`oomAtOwnLimit`), not the VM's. Set from the cgroup's counts, never read back
+// from the words of `oom`: the base gates' one rerun with no limit (`requireGreenBase`) goes by it.
+export type Failure = { name: string; command: string; exitCode: number; output: string; tests?: string[]; rerun?: { command: string; tests?: string[] }; oom?: string; oomAtLimit?: true };
 
 /** A red gate's exit as the gate lines say it: `exit 137, out of memory: ...` when the sandbox's limit killed a process in it. */
 export const exitWords = (f: Pick<Failure, "exitCode" | "oom">) => `exit ${f.exitCode}${f.oom ? `, ${f.oom}` : ""}`;
@@ -306,6 +308,7 @@ export const runGates = async (project: Project, sandbox: Parameters<typeof exec
         }
         const oomNow = await oomKills(sandbox);
         const oom = r.exitCode === 0 ? undefined : oomNote(oomAt, oomNow, project.memory);
+        const atLimit = r.exitCode !== 0 && oomAtOwnLimit(oomAt, oomNow);
         oomAt = oomNow;
         if (log) appendFileSync(log, `# ${g.name} ${r.exitCode === 0 ? "green" : timedOut ? `RED (${timeout})` : `RED (${exitWords({ exitCode: r.exitCode, oom })})`} in ${seconds(ms)}\n`);
         gates.push({ name: g.name, pass: r.exitCode === 0, ms, ...(timedOut ? { timedOut } : {}) });
@@ -321,7 +324,7 @@ export const runGates = async (project: Project, sandbox: Parameters<typeof exec
         // a stream over half may have been cut, and a test missing from it is not known to be green. (Stdout keeps
         // the half rule too: with no log there is no `onLine` to count by.)
         const mayBeCut = seen > r.stdout.length || r.stdout.length > EXEC_TAIL_CHARS / 2 || r.stderr.length > EXEC_TAIL_CHARS / 2;
-        const failure: Failure = { name: g.name, command, exitCode: r.exitCode, output: clip(whole), ...(mayBeCut ? {} : { tests: failingTests(whole, Infinity) }), ...(oom ? { oom } : {}) };
+        const failure: Failure = { name: g.name, command, exitCode: r.exitCode, output: clip(whole), ...(mayBeCut ? {} : { tests: failingTests(whole, Infinity) }), ...(oom ? { oom } : {}), ...(atLimit ? { oomAtLimit: true as const } : {}) };
         if (command !== g.command) targetedReds.add(failure);
         failures.push(failure);
         // A timed-out gate may still be running in this container (or Docker
@@ -1368,12 +1371,23 @@ export const requireGreenBase = async (project: Project, image: string, planFile
     }
     console.log(`Gates on ${base}: ${seen} - gates not re-run; running the hook tests and the git-hook probe in a sandbox, before any agent starts ...`);
   } else console.log(`Gates on ${base}: running every gate on the base commit in a sandbox, before any agent starts ...`);
-  const run = await gateBase(project, image, planFile, "base-gates", true, runId, true, !gatesGreen, check, beforeOpen);
-  if (!gatesGreen) {
-    console.log(`Gates on ${base}: ${gateLine(run.gates)}`);
-    for (const line of gateResultLines(project.gates, run.gates, run.failure)) console.log(line);
+  let run = await gateBase(project, image, planFile, "base-gates", true, runId, true, !gatesGreen, check, beforeOpen);
+  const say = (r: typeof run) => {
+    console.log(`Gates on ${base}: ${gateLine(r.gates)}`);
+    for (const line of gateResultLines(project.gates, r.gates, r.failure)) console.log(line);
     // None for a setup that failed: no gate ran.
-    if (run.gates.some((g) => typeof g.ms === "number")) console.log(`  time per gate, slowest first: ${gateTimeLine(run.gates)}`);
+    if (r.gates.some((g) => typeof g.ms === "number")) console.log(`  time per gate, slowest first: ${gateTimeLine(r.gates)}`);
+  };
+  if (!gatesGreen) say(run);
+  // A gate killed at a limit the kit measured itself (`memoryFrom`) is the kit's mistake, not the base's: it runs once more with no
+  // limit, and what it measured then is read from the peaks line the first sandbox left (`oomLimitMib`). A limit the person set is
+  // theirs, so the red stands. A cached green ran no gate, so it has no kill to answer.
+  let rerunWithoutLimit = false;
+  if (!gatesGreen && project.memoryFrom === "measured" && typeof project.memory === "number" && run.failures.some((f) => f.oomAtLimit)) {
+    console.log(`Gates on ${base}: killed out of memory at the measured ${memoryText(project.memory)} limit - running them once more with no memory limit ...`);
+    run = await gateBase({ ...project, memory: false }, image, planFile, "base-gates", true, runId, true, true, check, beforeOpen);
+    say(run);
+    rerunWithoutLimit = true;
   }
   for (const t of run.hookTests) console.log(`  hook test ${t.pass ? "pass" : "FAIL"}  ${t.name} - ${t.detail}`);
   if (run.gitHooks) console.log(`  ${gitHooksLine(run.gitHooks)}`);
@@ -1395,7 +1409,7 @@ export const requireGreenBase = async (project: Project, image: string, planFile
   );
   // For the run's "base gates" timings line, as verify's carries them: per-gate times, the slot wait
   // (out of `ms`) and the sandbox's peak and memory pressure.
-  if (green) return { gates: run.gates, waitMs: run.waitMs, ...(run.loadHeldMs ? { loadHeldMs: run.loadHeldMs } : {}), ...(run.peakMib !== undefined ? { peakMib: run.peakMib } : {}), ...pressureFields(pressureOf(run)), ...cpuFields(cpuOf(run)) };
+  if (green) return { gates: run.gates, waitMs: run.waitMs, ...(rerunWithoutLimit ? { rerunWithoutLimit: true as const } : {}), ...(run.loadHeldMs ? { loadHeldMs: run.loadHeldMs } : {}), ...(run.peakMib !== undefined ? { peakMib: run.peakMib } : {}), ...pressureFields(pressureOf(run)), ...cpuFields(cpuOf(run)) };
   for (const f of run.failures) {
     console.log(`\n--- ${f.name} (${exitWords(f)}), last lines:\n${f.output.split("\n").slice(-15).join("\n")}`);
   }
