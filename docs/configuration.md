@@ -67,8 +67,10 @@ optional, untracked `.sandcastle/config.local.json` holds your own run settings,
   `implement.effort` from `config.ts`.
   A JSON `null` unsets a key: `config.ts`'s value is dropped and the kit default applies
   (`{ "autonomy": null }` runs at the default level).
-- **Keep it out of the clean-tree check.** A run refuses to start on a dirty tree, untracked files
-  included.
+- **Keep it ignored.** A run refuses to start on a dirty tree, untracked files included, but an
+  untracked file under `.sandcastle/` does not count, so `config.local.json` never blocks a start.
+  Close-out notes belong in the gitignored `.sandcastle/logs/` (see `docs/running.md`).
+  Ignoring it is still right, so it is never committed by accident.
   `sandcastle init` writes `config.local.json` to `.sandcastle/.gitignore`, and `sandcastle doctor`
   adds it to an older project's.
   For a clone that cannot commit that file, ignore it in `.git/info/exclude`, by the path git

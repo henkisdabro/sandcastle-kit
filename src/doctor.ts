@@ -843,7 +843,7 @@ export const doctor = async (repoRoot?: string, verify = false, pointToSize = tr
     if (cache) console.log(`info ${cache}`);
     const ignored = run("git", ["-C", repoRoot, "check-ignore", "-q", ".sandcastle/logs/x"]) !== undefined;
     if (hasConfig) check(ignored, ".sandcastle/logs is gitignored", gitignoreFix(repoRoot));
-    // The clone's own run settings: said where they come from, and a FIX when git would show the file as untracked (a run's clean-tree check refuses to start on it).
+    // The clone's own run settings: said where they come from, and a FIX when git would show the file as untracked (a run starts with it, but `git add -A` would commit it).
     if (hasConfig && existsSync(join(repoRoot, LOCAL_CONFIG_PATH))) {
       const keys = project?.localKeys ?? [];
       console.log(`info ${LOCAL_CONFIG_PATH} sets ${keys.length ? keys.join(", ") : "no keys"} over .sandcastle/config.ts`);

@@ -118,7 +118,7 @@ test("a JSON null unsets the key: the kit default applies, and the key still cou
 });
 
 // A temp git repo with a committed project, as `sandcastle init` writes it.
-const repo = (ignored: boolean) => {
+const repo = () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sc-local-repo-")));
   const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   git("init", "-q");
@@ -131,57 +131,16 @@ const repo = (ignored: boolean) => {
   } finally {
     console.log = log;
   }
-  // A clone whose committed ignore file lacks the entry (an older project, or one the user cannot change).
-  if (!ignored) writeFileSync(join(root, ".sandcastle/.gitignore"), readFileSync(join(root, ".sandcastle/.gitignore"), "utf8").replace("config.local.json\n", ""));
   git("add", "-A");
   git("commit", "-q", "-m", "start");
   writeFileSync(join(root, FILE), '{ "autonomy": 2 }');
-  return { root, git };
+  return { root };
 };
 
 test("init's ignore file keeps an untracked config.local.json out of the clean-tree check", () => {
-  const { root } = repo(true);
+  const { root } = repo();
   assert.deepEqual(dirtyFiles(root), []);
   assertCleanBase({ root, baseBranch: "main" } as Project);
-});
-
-test("a dirty tree with the file untracked and not ignored names both fixes, with the exclude path git resolves", () => {
-  const { root } = repo(false);
-  let message = "";
-  try {
-    assertCleanBase({ root, baseBranch: "main" } as Project);
-  } catch (e) {
-    message = (e as Error).message;
-  }
-  assert.match(message, /NOT STARTED: the working tree is dirty/);
-  assert.match(message, /\?\? \.sandcastle\/config\.local\.json/);
-  assert.match(message, /`config\.local\.json` line in \.sandcastle\/\.gitignore/);
-  assert.ok(message.includes(`echo ${FILE} >> ${join(root, ".git/info/exclude")}`), message);
-});
-
-test("in a linked worktree the exclude path is the worktree's resolved one, and the hint shows beside other dirty files", () => {
-  const { root, git } = repo(false);
-  const wt = join(realpathSync(mkdtempSync(join(tmpdir(), "sc-local-wt-"))), "wt");
-  git("worktree", "add", "-q", "-b", "other", wt);
-  writeFileSync(join(wt, FILE), '{ "autonomy": 2 }');
-  writeFileSync(join(wt, "stray.txt"), "x");
-  let message = "";
-  try {
-    assertCleanBase({ root: wt, baseBranch: "other" } as Project);
-  } catch (e) {
-    message = (e as Error).message;
-  }
-  const resolved = execFileSync("git", ["-C", wt, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], { encoding: "utf8" }).trim();
-  assert.equal(resolved, join(root, ".git/info/exclude"));
-  assert.ok(message.includes(`>> ${resolved}`), message);
-  assert.ok(!message.includes(join(wt, ".git/info/exclude")), message);
-  assert.match(message, /stray\.txt/);
-});
-
-test("a dirty tree without the file gets no hint about it", () => {
-  const { root } = repo(true);
-  writeFileSync(join(root, "stray.txt"), "x");
-  assert.throws(() => assertCleanBase({ root, baseBranch: "main" } as Project), (e: Error) => /dirty/.test(e.message) && !/config\.local\.json/.test(e.message));
 });
 
 test("the run's start line is printed by burndown() only when the file set a key", () => {
