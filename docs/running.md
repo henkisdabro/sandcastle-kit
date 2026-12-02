@@ -441,6 +441,9 @@ uses (one request serves both, and it asks whether or not `USAGE_CHECK` is on).
 With both windows in the readings it makes no request and reads no credential.
 When the endpoint cannot be read, the pause judges the windows it has and says so once:
 `Usage pause: Claude's 5-hour window could not be read (...); the pause judges the windows it has.`
+A window the endpoint answers `null` (a 5-hour window is not open until something is spent in it)
+is idle, not unread: nothing is spent there, so the pause judges nothing for it and says no line,
+and it asks again after ten minutes, when the window may have opened and carry its reset time.
 A Codex window (the cross-review's plan) never pauses the run: the cross-review is a second
 opinion, not a gate, so while a Codex window is at the percent and not yet reset the ticket's
 cross-review is skipped, the run prints `#7: cross-review skipped - Codex 5-hour usage 98%, resets
