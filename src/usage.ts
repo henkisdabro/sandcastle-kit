@@ -131,24 +131,40 @@ type Window = { kind: string; percent: number; resetsAt?: number };
 // every worker, so parallel workers do not each spend the rate limit.
 let cache: { at: number; windows: Promise<Reading> } | undefined;
 
-// Two payload shapes are in use: a `limits` list, and top-level window
-// objects (`five_hour`, `seven_day`, per-model `seven_day_*`) carrying
-// `utilization`. Both report percentages.
-const parse = (payload: Record<string, unknown>): Window[] => {
-  const limits = payload.limits as { kind?: string; percent?: number }[] | undefined;
-  if (limits?.length) return limits.map((l) => ({ kind: String(l.kind ?? "?"), percent: Number(l.percent ?? 0) }));
-  return Object.entries(payload).flatMap(([key, value]) => {
-    const w = value as { utilization?: number; resets_at?: unknown } | null;
-    if (typeof w !== "object" || w?.utilization == null) return [];
-    // An ISO time; the usage pause needs it to know when to resume, the guard does not.
-    const resetsAt = typeof w.resets_at === "string" ? Math.floor(Date.parse(w.resets_at) / 1000) : NaN;
-    return [{ kind: key, percent: Number(w.utilization), ...(resetsAt > 0 && { resetsAt }) }];
+// The endpoint sends both shapes at once: top-level window objects (`five_hour`, `seven_day`, per-model
+// `seven_day_*`) carrying `utilization` and `resets_at`, and a `limits` list. The top-level objects come
+// first: they are the ones whose names the kit knows (`ENDPOINT_KIND`). `limits` is the fallback for an
+// answer without any; its `weekly_all` is the weekly window under the name the pause looks for, and an item
+// that is not active (`is_active: false`) is a scoped limit nothing is being spent against. A window the
+// endpoint answers `null` has nothing spent in it yet: it is idle, which is not the same as unread.
+type Idle = "fiveHour" | "week";
+type Windows = { windows: Window[]; idle: Idle[] };
+// An ISO time; the usage pause needs it to know when to resume, the guard does not.
+const resetOf = (value: unknown) => {
+  const at = typeof value === "string" ? Math.floor(Date.parse(value) / 1000) : NaN;
+  return at > 0 ? { resetsAt: at } : {};
+};
+const parse = (payload: Record<string, unknown>): Windows => {
+  const windows = Object.entries(payload).flatMap(([key, value]) => {
+    const w = value as { utilization?: unknown; resets_at?: unknown } | null;
+    if (typeof w !== "object" || typeof w?.utilization !== "number") return [];
+    return [{ kind: key, percent: w.utilization, ...resetOf(w.resets_at) }];
   });
+  if (!windows.length) {
+    const limits = Array.isArray(payload.limits) ? (payload.limits as { kind?: unknown; percent?: unknown; resets_at?: unknown; is_active?: unknown }[]) : [];
+    for (const l of limits) {
+      if (typeof l !== "object" || l === null || l.is_active === false) continue;
+      const kind = String(l.kind ?? "?");
+      windows.push({ kind: kind === "weekly_all" ? ENDPOINT_KIND.week : kind, percent: Number(l.percent ?? 0), ...resetOf(l.resets_at) });
+    }
+  }
+  const idle = CLAUDE_WINDOWS.filter((window) => payload[ENDPOINT_KIND[window]] === null && !windows.some((w) => w.kind === ENDPOINT_KIND[window]));
+  return { windows, idle };
 };
 
 // Windows, or why there are none: the start line said "rate-limited" for every failure. `off` is a
 // 403: the token cannot read plan usage, which no retry changes, so the guard is off for the run.
-type Reading = Window[] | { why: string; off?: true };
+type Reading = Windows | { why: string; off?: true };
 const fetchWindows = async (token: string): Promise<Reading> => {
   try {
     const r = await fetch("https://api.anthropic.com/api/oauth/usage", {
@@ -157,8 +173,8 @@ const fetchWindows = async (token: string): Promise<Reading> => {
     });
     if (r.status === 403) return { why: "the usage endpoint answered HTTP 403: this token cannot read plan usage", off: true };
     if (!r.ok) return { why: `the usage endpoint answered HTTP ${r.status}${r.status === 429 ? ", rate-limited" : r.status === 401 ? ", token refused" : ""}` };
-    const windows = parse((await r.json()) as Record<string, unknown>);
-    return windows.length ? windows : { why: "the usage endpoint's answer had no usage windows" };
+    const got = parse((await r.json()) as Record<string, unknown>);
+    return got.windows.length || got.idle.length ? got : { why: "the usage endpoint's answer had no usage windows" };
   } catch {
     return { why: "the usage endpoint did not answer" }; // unknown - fail open
   }
@@ -181,11 +197,17 @@ export const probeOAuth = async (token: string): Promise<number | undefined> => 
 // different token (a later turn after a config change) is asked afresh.
 let forbidden: { token: string; reading: Reading } | undefined;
 
+/** Forgets the cached reading, so each test fixture is read afresh (for tests). */
+export const resetUsageCache = () => {
+  cache = undefined;
+  forbidden = undefined;
+};
+
 const read = (token: string): Promise<Reading> => {
   if (forbidden?.token === token) return Promise.resolve(forbidden.reading);
   if (!cache || Date.now() - cache.at >= 10 * 60_000) {
     const windows = fetchWindows(token).then((reading) => {
-      if (!Array.isArray(reading)) {
+      if ("why" in reading) {
         // A reading that failed is not kept: the line promises another ask before each ticket, and a
         // rate limit that has lifted should not wait out the ten minutes. Workers in flight still share this one.
         if (cache?.windows === windows) cache = undefined;
@@ -228,9 +250,10 @@ export const usageLine = async (env: Record<string, string>, readers: LoginReade
     return "Plan usage: unknown right now (the Claude Code login has expired; any use of Claude Code on this machine refreshes it); the run goes ahead, and checks again before each ticket starts.";
   }
   const windows = await read(credential.token);
-  lastReading = Array.isArray(windows) ? "got" : "none";
+  lastReading = "why" in windows ? "none" : "got";
   const whose = ` Read for ${usageWhose(credential.source)}.`;
-  if (Array.isArray(windows)) return `Plan usage: ${describe(windows)} (no new ticket starts at ${stop}%).${whose}`;
+  // Both windows idle: nothing is spent in either, so there is no figure to show.
+  if (!("why" in windows)) return `Plan usage: ${describe(windows.windows) || "nothing spent in an open window"} (no new ticket starts at ${stop}%).${whose}`;
   if (windows.off) return `Plan usage: the usage guard is off for this run (${windows.why}; USAGE_CHECK=1 cannot work with it, and the endpoint is not asked again).${whose}`;
   return `Plan usage: unknown right now (${windows.why}); the run goes ahead, and checks again before each ticket starts.${whose}`;
 };
@@ -264,8 +287,8 @@ export const usageStop = async (env: Record<string, string>, readers: LoginReade
   }
   const stop = usageStopPercent();
   const windows = await read(credential.token);
-  lastReading = Array.isArray(windows) ? "got" : "none";
-  const over = Array.isArray(windows) ? windows.filter((w) => w.percent >= stop) : undefined;
+  lastReading = "why" in windows ? "none" : "got";
+  const over = "why" in windows ? undefined : windows.windows.filter((w) => w.percent >= stop);
   return over?.length ? `plan usage ${describe(over)} reached USAGE_STOP=${stop}%` : undefined;
 };
 
@@ -281,13 +304,16 @@ export const usageEndpointWindows = async (env: Record<string, string | undefine
   if (credential.source === "api key") return { why: "the sandboxes spend ANTHROPIC_API_KEY" };
   if (!("token" in credential)) return { why: "the Claude Code login has expired" };
   const reading = await read(credential.token);
-  if (!Array.isArray(reading)) return { why: reading.why };
+  if ("why" in reading) return { why: reading.why };
   const windows: NonNullable<PlanUsage["windows"]> = {};
   for (const window of CLAUDE_WINDOWS) {
-    const w = reading.find((r) => r.kind === ENDPOINT_KIND[window]);
+    const w = reading.windows.find((r) => r.kind === ENDPOINT_KIND[window]);
     if (w?.resetsAt && Number.isFinite(w.percent)) windows[window] = { percent: Math.min(100, Math.max(0, Math.round(w.percent))), resetsAt: w.resetsAt };
   }
-  return Object.keys(windows).length ? { windows } : { why: "the usage endpoint's answer had no window with a reset time" };
+  // A window answered `null` is idle (nothing spent in it yet), not unread: the pause says no line for it.
+  const idle = reading.idle.filter((window) => !windows[window]);
+  if (Object.keys(windows).length || idle.length) return { windows, ...(idle.length && { idle }) };
+  return { why: "the usage endpoint's answer had no window with a reset time" };
 };
 
 // ---------------------------------------------------------------------------
@@ -855,8 +881,8 @@ export const usageCommand = async ({
   if (!credential) return unknown("the sandboxes have no CLAUDE_CODE_OAUTH_TOKEN to ask the plan's endpoint with");
   if (!("token" in credential)) return unknown("the Claude Code login has expired; any use of Claude Code on this machine refreshes it");
   const windows = await read(credential.token);
-  if (!Array.isArray(windows)) return unknown(windows.why);
-  return { lines: [`Plan usage: ${describe(windows)} (read just now, from the usage endpoint). Read for ${usageWhose(credential.source)}.`, ...codex], known: true };
+  if ("why" in windows) return unknown(windows.why);
+  return { lines: [`Plan usage: ${describe(windows.windows) || "nothing spent in an open window"} (read just now, from the usage endpoint). Read for ${usageWhose(credential.source)}.`, ...codex], known: true };
 };
 
 // ---------------------------------------------------------------------------
@@ -1002,7 +1028,7 @@ export type UsagePausePorts = {
 };
 
 /** Claude's windows as the usage endpoint gives them, with their reset times, or why there are none. */
-export type EndpointWindows = { windows: NonNullable<PlanUsage["windows"]> } | { why: string };
+export type EndpointWindows = { windows: NonNullable<PlanUsage["windows"]>; idle?: ("fiveHour" | "week")[] } | { why: string };
 
 const CLAUDE_WINDOWS = ["fiveHour", "week"] as const;
 
@@ -1102,7 +1128,9 @@ export const createUsagePause = (threshold: number, ports: UsagePausePorts): Usa
               // The newest readings, which may have come in while the endpoint answered.
               judge();
             }
-            const unread = lacking(raw, seconds()).filter((w) => !fromEndpoint[w]);
+            // An idle window has nothing spent in it, so there is nothing to judge and nothing unread; the next ask finds its reset time once it opens.
+            const idle = "idle" in got ? (got.idle ?? []) : [];
+            const unread = lacking(raw, seconds()).filter((w) => !fromEndpoint[w] && !idle.includes(w));
             if (unread.length && !saidUnread) {
               saidUnread = true;
               const why = "why" in got ? got.why : "the usage endpoint's answer did not give it";
