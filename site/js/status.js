@@ -240,7 +240,7 @@ function inputs(t) {
     dir: '',
     name: 'my-app',
     base: 'main',
-    version: '0.27.0',
+    version: '0.28.0',
     hasRecord: true,
     record,
     tickets: recordTickets,
