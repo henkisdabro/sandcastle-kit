@@ -51,8 +51,8 @@ export const kitVersion = (kit = KIT): string => kitFacts(kit).version;
 export const NEWEST_FRESH_MS = 6 * 60 * 60 * 1000;
 /** A failed read is not tried again sooner than this. */
 export const NEWEST_RETRY_MS = 60 * 60 * 1000;
-/** `git ls-remote` is killed at this. */
-export const LS_REMOTE_MS = 10 * 1000;
+/** `git ls-remote` is killed at this; SANDCASTLE_TEST_LS_REMOTE_MS shortens it, so the test of a hanging remote does not wait out ten seconds. */
+export const LS_REMOTE_MS = Number(process.env.SANDCASTLE_TEST_LS_REMOTE_MS) || 10 * 1000;
 
 /** The newest release as `sandcastle --version --json` carries it: the release and when it was read (ISO 8601). */
 export type NewestRelease = { release: string; checkedAt: string };

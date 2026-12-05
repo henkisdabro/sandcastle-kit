@@ -46,11 +46,13 @@ const kernel = () => {
   return { cpu, box };
 };
 const gateProject = () => ({ name: "made-up", root: TMP, gates: [{ name: "test", command: "run-tests" }] }) as Parameters<typeof runGates>[0];
-/** `box` with a gate that takes just over one sampling interval, so a pass reads twice. */
+/** The sampling interval the slow gate's passes run at: 100 ms, not the 10 s a real pass waits between readings. */
+const EVERY_MS = 100;
+/** `box` with a gate that takes half a sampling interval more than one, so a pass reads twice. */
 const slowGate = (box: ReturnType<typeof kernel>["box"]) => ({
   ...box,
   exec: async (cmd: string) => {
-    if (cmd.includes("run-tests")) await new Promise((resolve) => setTimeout(resolve, 10_100));
+    if (cmd.includes("run-tests")) await new Promise((resolve) => setTimeout(resolve, EVERY_MS * 1.5));
     return box.exec(cmd);
   },
 });
@@ -125,7 +127,7 @@ test("the highest and the mean cover every reading of the pass, and the estimate
   const reads = [70, 50];
   let i = 0;
   const sandbox = slowGate(box);
-  const run = await runGates(gateProject(), sandbox, "gates", false, { machineCpu: () => ({ avg10: reads[i++]!, avg60: 0, estimate: true }) });
+  const run = await runGates(gateProject(), sandbox, "gates", false, { machineCpu: () => ({ avg10: reads[i++]!, avg60: 0, estimate: true }), sampleEveryMs: EVERY_MS });
   assert.equal(run.cpuMachine, 70);
   assert.equal(run.cpuMachineMean, 60);
   assert.equal(run.cpuEstimate, true);
@@ -193,7 +195,7 @@ test("cpuHigh judges the recorded, rounded mean against the constant", async () 
   const { box } = kernel();
   const reads = [59.96, 59.96];
   let i = 0;
-  const run = await runGates(gateProject(), slowGate(box), "gates", false, { machineCpu: () => ({ avg10: reads[i++]!, avg60: 0 }) });
+  const run = await runGates(gateProject(), slowGate(box), "gates", false, { machineCpu: () => ({ avg10: reads[i++]!, avg60: 0 }), sampleEveryMs: EVERY_MS });
   assert.equal(run.cpuMachineMean, 60);
   assert.equal(cpuHigh(run), true);
 });

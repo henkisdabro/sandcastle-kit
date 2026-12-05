@@ -339,7 +339,7 @@ export const onNoPsi = (say: (() => void) | undefined, run: { told: boolean } = 
  * when given, collects the highest of this pass alone and, for each CPU figure, the mean of its readings (a failed read is
  * not counted).
  */
-export const sampling = async <T>(sandbox: Exec, phase: Phase, fn: () => Promise<T>, pass?: PassReadings, readMachine: () => MachineCpu | undefined | Promise<MachineCpu | undefined> = readMachineCpu): Promise<T> => {
+export const sampling = async <T>(sandbox: Exec, phase: Phase, fn: () => Promise<T>, pass?: PassReadings, readMachine: () => MachineCpu | undefined | Promise<MachineCpu | undefined> = readMachineCpu, everyMs = SAMPLE_EVERY_MS): Promise<T> => {
   let ended = false;
   let reading = false;
   const sums = { some: { n: 0, sum: 0 }, machine: { n: 0, sum: 0 } };
@@ -369,7 +369,7 @@ export const sampling = async <T>(sandbox: Exec, phase: Phase, fn: () => Promise
       }
     });
   };
-  const timer = setInterval(() => void read(false), SAMPLE_EVERY_MS);
+  const timer = setInterval(() => void read(false), everyMs);
   timer.unref();
   const first = read(true);
   try {

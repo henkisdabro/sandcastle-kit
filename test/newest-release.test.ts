@@ -175,10 +175,16 @@ test("after a failure the answer is unknown, never the last good release", () =>
 
 test("a hanging remote is killed within the bound and gives null", () => {
   mode("hang");
-  const started = Date.now();
-  assert.equal(newest(), null);
-  const took = Date.now() - started;
-  assert.ok(took >= 9_000 && took < 25_000, `took ${took} ms`);
+  process.env.SANDCASTLE_TEST_LS_REMOTE_MS = "1000";
+  try {
+    const started = Date.now();
+    assert.equal(newest(), null);
+    const took = Date.now() - started;
+    // The bound, not the remote's 60 s: killed after 1 s, not before, and not waited out.
+    assert.ok(took >= 1_000 && took < 15_000, `took ${took} ms`);
+  } finally {
+    delete process.env.SANDCASTLE_TEST_LS_REMOTE_MS;
+  }
 });
 
 test("a changed origin shares no answer with the one before it, and the first is still held", () => {

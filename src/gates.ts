@@ -121,6 +121,8 @@ export type GateProgress = {
   cpus?: { gate: number; ticket: number };
   /** The machine-wide CPU pressure reader a pass samples with (`sampling`'s `readMachine`); `readMachineCpu` by default, a test injects its own. */
   machineCpu?: () => MachineCpu | undefined | Promise<MachineCpu | undefined>;
+  /** How often a pass is sampled (`sampling`'s `everyMs`); 10 s by default, a test shortens it rather than wait out two readings. */
+  sampleEveryMs?: number;
 };
 
 // One decimal under 10 s: gates average a few seconds, and "green in 0s" says
@@ -332,7 +334,7 @@ export const runGates = async (project: Project, sandbox: Parameters<typeof exec
         // its own timeout too.
         if (!all || r.exitCode === 124) break;
       }
-    }, pressure, progress.machineCpu);
+    }, pressure, progress.machineCpu, progress.sampleEveryMs);
     const peakMib = await samplePeak(sandbox);
     const rewrote = await restoreGateChanges(sandbox, before);
     return { gates, failure: failures[0], failures, ...(head ? { head } : {}), ...(peakMib !== undefined ? { peakMib } : {}), ...pressureFields(pressure), ...cpuFields(pressure), ...(rewrote.length ? { rewrote } : {}) };
