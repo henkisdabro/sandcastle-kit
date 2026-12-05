@@ -10,7 +10,7 @@ A ticket that adds a module adds its row here.
 | Path | What |
 |---|---|
 | `bin/sandcastle` | Shell entry: runs `src/cli.ts` on Node's own type stripping, after `src/node-check.mjs`; `sandcastle herdr ...` runs `src/herdr-plugin.ts` alone, and `sandcastle slot ...` `src/core-slot.ts` |
-| `src/node-check.mjs` | Preloaded by `bin/sandcastle` ahead of the CLI: plain JavaScript that refuses, with the fix, a Node that cannot strip TypeScript types (older than 22.18, or stripping turned off) |
+| `src/node-check.mjs` | Preloaded by `bin/sandcastle` ahead of the CLI: plain JavaScript that refuses, with the fix, a Node that cannot strip TypeScript types (older than 22.18, or stripping turned off), then turns on Node's compile cache |
 | `src/cli.ts` | Every command (`sandcastle help` lists them) and the autonomy loop around `burndown()`; the help text is the file's header comment (read by `src/help.ts`), held by `test/help.test.ts` and `test/command-help*.test.ts` |
 | `src/help.ts` | The help text (the header comment of `src/cli.ts`), `helpFor(command)` and `wantsHelp`: a `--help` or `-h` anywhere in a command's arguments prints its help before anything runs; the Herdr plugin's entry shares it |
 | `src/init.ts` | `sandcastle init`: stack detection, config and Dockerfile scaffolding |

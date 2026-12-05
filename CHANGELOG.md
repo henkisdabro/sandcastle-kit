@@ -9,6 +9,12 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ## [Unreleased]
 
+### Changed
+
+- **`sandcastle` starts about a third faster.** It keeps V8's compiled code for its modules in
+  Node's compile cache, in the temp directory, so a warm start takes about 0.2 s rather than 0.3 s.
+  `NODE_DISABLE_COMPILE_CACHE=1` turns it off.
+
 ## [0.28.0] - 2026-12-02
 
 ### Upgrading
