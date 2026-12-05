@@ -5,14 +5,11 @@ name: Check
 # against a fixture run. The view once showed a live run's green branches as
 # queued for over an hour, and nothing here would have noticed.
 #
-# On Linux and macOS: agents test only in the Linux sandbox, and two tests that
-# passed there failed on macOS (BSD `script`, a mise `node` shim) until a
-# maintainer ran them by hand. macOS also starts the status view under its own
-# bash 3.2, the bash the kit's users have there: status.sh is a wrapper now, but
-# it is still the file `sandcastle status` and the Herdr popup run.
+# Linux only: macOS runs nightly and before a release (macos.yml, which says why). Keep the two
+# files' setup and test steps in step.
 
 # Push only on main: a branch's pushes are covered by its pull request, and
-# running both doubled every job and queued the macOS jobs behind each other.
+# running both doubled every job.
 on:
   push:
     branches: [main]
@@ -23,9 +20,11 @@ permissions:
   contents: read
 
 # A newer push to a pull request makes its running check stale; main keeps
-# every run, so each landed commit has its own result.
+# every run, so each landed commit has its own result. A group holds one run
+# waiting and a newer one replaces it even without cancel-in-progress, so on
+# main each commit gets a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -33,14 +32,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Arm ran the suite 15-35% faster than x64 at every shard count tried,
-        # and 24.04 a little faster than 26.04.
-        os: [ubuntu-24.04-arm, macos-latest]
         # The status view checks, then the test files in four shards packed by
-        # weight (test/shard.ts). Five jobs is also the free plan's macOS limit.
+        # weight (test/shard.ts).
         part: [status, 1, 2, 3, 4]
-    name: ${{ matrix.os }} ${{ matrix.part }}
-    runs-on: ${{ matrix.os }}
+    name: ubuntu-24.04-arm ${{ matrix.part }}
+    # Arm ran the suite 15-35% faster than x64 at every shard count tried, and 24.04 a little
+    # faster than 26.04.
+    runs-on: ubuntu-24.04-arm
     # Each test has its own five-minute limit; this stops a hung process
     # holding a runner for the default six hours.
     timeout-minutes: 15
@@ -59,25 +57,14 @@ jobs:
         run: pnpm lint
       - if: matrix.part == 'status'
         run: pnpm exec tsc --noEmit
-      # macOS starts the view under its own bash 3.2 as well, through the status.sh wrapper. The two
-      # runs go side by side: each is a chain of processes started one after another, so together
-      # they share the runner's cores rather than fight for them.
-      - parallel:
-          - name: Status view
-            if: matrix.part == 'status'
-            run: bash test/status.test.sh
-          - name: Status view on bash 3.2
-            if: matrix.part == 'status' && runner.os == 'macOS'
-            run: STATUS_BASH=/bin/bash bash test/status.test.sh
+      - name: Status view
+        if: matrix.part == 'status'
+        run: bash test/status.test.sh
       # Beside the log's spec reporter, each shard measures its files (test/weights-reporter.ts) and
       # keeps the reading: test/weights.ts turns a run's readings into test/shard.ts's weights.
-      # macOS runs three files at once, not node's default of cores - 1 (two on its 3-core runner):
-      # much of the suite waits (timers, child processes) rather than computes. Five dispatched runs
-      # each way, 20261017: the slowest shard's tests took 199 s (median; 179-214) against 272 s
-      # (259-311), with no failure in either. Arm's default is already three.
       - if: matrix.part != 'status'
         run: >-
-          pnpm test:shard ${{ runner.os == 'macOS' && '--test-concurrency=3' || '' }}
+          pnpm test:shard
           --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=./test/weights-reporter.ts --test-reporter-destination="$RUNNER_TEMP/weights.json"
         env:
@@ -85,7 +72,7 @@ jobs:
       - if: matrix.part != 'status'
         uses: actions/upload-artifact@v7
         with:
-          name: weights-${{ matrix.os }}-${{ matrix.part }}
+          name: weights-ubuntu-24.04-arm-${{ matrix.part }}
           path: ${{ runner.temp }}/weights.json
           if-no-files-found: error
           retention-days: 30

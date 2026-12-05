@@ -16,8 +16,8 @@ import { fileURLToPath } from "node:url";
 // Seconds per file as CI's shards ran it, beside its neighbours (test/weights-reporter.ts, every
 // run's `weights-*` artifacts): each file's mean on ubuntu-24.04-arm and on macos-latest, over the
 // runs read. Every file not listed averaged under 2.5. Written by test/weights.ts: to refresh it
-// from a green run, `gh run download RUN_ID --pattern 'weights-*' --dir DIR`, then
-// `node test/weights.ts --write DIR` (its header says more).
+// from green runs of check.yml and macos.yml, `gh run download RUN_ID --pattern 'weights-*'
+// --dir DIR` for each into one DIR, then `node test/weights.ts --write DIR` (its header says more).
 const WEIGHTS: Record<string, number> = {
   "test/quiet-output.test.ts": 41,
   "test/base-gates-recorded.test.ts": 39,
