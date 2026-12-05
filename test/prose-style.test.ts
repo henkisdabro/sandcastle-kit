@@ -21,7 +21,8 @@ const read = (p: string) => {
   }
 };
 
-const EM_DASH = "—";
+// Built from its code point: written as the character, this file would fail its own check.
+const EM_DASH = String.fromCodePoint(0x2014);
 const TEXT = /\.(ts|tsx|mjs|sh|md|json|yml|yaml|html|css)$|^bin\/|^\.githooks\//;
 
 test("no tracked text file holds an em dash", () => {
