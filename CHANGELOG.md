@@ -14,6 +14,11 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 - **`sandcastle` starts about a third faster.** It keeps V8's compiled code for its modules in
   Node's compile cache, in the temp directory, so a warm start takes about 0.2 s rather than 0.3 s.
   `NODE_DISABLE_COMPILE_CACHE=1` turns it off.
+- **Contributing: the repository's own rules are checks, not prose.** A commit-msg hook holds
+  subjects to Conventional Commits, and tests hold British spelling, no em dashes, `shellcheck`,
+  import boundaries and the skill's portability. `AGENTS.md` keeps only what no check can catch;
+  `docs/architecture.md`, `docs/layout.md` and `GLOSSARY.md` are gone, after an ablation found
+  agents did as well here without them.
 
 ## [0.28.0] - 2026-12-02
 

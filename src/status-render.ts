@@ -2,7 +2,7 @@
 // columns and rows, drawn as lines with the grid helpers (src/status-grid.ts). Pure: no process, no file, no
 // clock but the snapshot's.
 //
-// The layout fits the pane, with no fixed breakpoints: the header is the logo and the lanes (GLOSSARY.md) - run,
+// The layout fits the pane, with no fixed breakpoints: the header is the logo and the lanes - run,
 // machine, models, settings, plan - beside it while it and three of them fit, else in a row under it, and the
 // lanes that do not fit on one summary line. The table's fixed columns have set widths and give way in order in
 // a narrow pane; ACTIVITY takes the rest.
@@ -148,7 +148,7 @@ const tableColumns = (cols: number, longest: number): { name: Column; width: num
   return [...fixed, { name: "ACTIVITY", width: Math.max(rest(), 3) }];
 };
 
-/** A labelled section of the header (GLOSSARY.md "Lane"): its name, in its top rule, and its three rows. */
+/** A labelled section of the header: its name, in its top rule, and its three rows. */
 type Lane = { name: "RUN" | "MACHINE" | "MODELS" | "SETTINGS" | "PLAN"; /** The name as the top rule draws it, painted. */ title: string; rows: string[] };
 
 /** The cells a lane needs: its widest row with a cell's padding, and room for its title (`─ RUN ─`). */

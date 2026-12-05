@@ -13,6 +13,11 @@
 // or SANDCASTLE_MAX_SANDBOXES / SANDCASTLE_MAX_GATES. A project's CONCURRENCY
 // still applies inside the machine-wide cap.
 //
+// Code that waits while holding a pool slot must not wait on anything that needs another slot - a
+// ticket keeping its sandbox slot while it waits for a fix, a landing or another ticket's attempt
+// that needs a sandbox slot of its own. Once every slot is held by such a waiter, nothing frees one
+// and the run deadlocks; a test with one or two slots shows it.
+//
 // A slot is a lock file holding the owner's pid, created with O_EXCL. A slot
 // whose owner is gone is stale and taken over, so a killed run never leaks one.
 // It also names the run that holds it (`run=<id>`), so the pool can count slots per run.

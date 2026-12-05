@@ -53,13 +53,12 @@ test("a project with no protectedPaths still lists the defaults", () => {
 
 // The rule table is the one source: the prompt is rendered from it, and the two docs that list the protected paths
 // are held to it, so an entry added to the table and not to the docs (or dropped from it) turns this red.
-test("the prompt note, docs/safety.md and docs/architecture.md name every rule and inert root entry", () => {
+test("the prompt note and docs/safety.md name every rule and inert root entry", () => {
   const p = project();
   const values = [...protectedRules(p).map((r) => r.value), ...INERT_ROOT_ENTRIES.map((r) => r.value)];
   const sources = {
     note: protectedPathsNote(p, "implement"),
     "docs/safety.md": readFileSync(join(import.meta.dirname, "../docs/safety.md"), "utf8"),
-    "docs/architecture.md": readFileSync(join(import.meta.dirname, "../docs/architecture.md"), "utf8"),
   };
   for (const [name, text] of Object.entries(sources)) {
     assert.deepEqual(values.filter((v) => !text.includes(`\`${v}\``)), [], `${name} does not name these`);
