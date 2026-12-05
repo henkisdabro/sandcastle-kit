@@ -38,5 +38,5 @@ In practice:
 - Every refusal code is covered by a row of the bypass corpus
   (`test/guard-refusal-coverage.test.ts`), and every reader's failure is driven by `injectGuardFault`
   (`test/guard-faults.test.ts`), so a refusal branch cannot be added untested or removed unnoticed.
-- The detail of each guard lives in `docs/safety.md` and `docs/architecture.md`, and changes there
+- The detail of each guard lives in `docs/safety.md` and the guards' own code, and changes there
   without a new ADR; relaxing the rule itself takes one.

@@ -236,7 +236,6 @@ Read the one your question is about:
 | [The Claude Code mod](docs/claude-mod.md) | see the run in the session that started it |
 | [Troubleshooting](docs/troubleshooting.md) | match a failure to its fix |
 | [How a run works](docs/how-it-works.md) | read every feature in full, with the run's flowchart |
-| [Architecture](docs/architecture.md) | change the kit itself |
 
 ## 🧰 Commands
 
@@ -303,7 +302,7 @@ fix its cause or ask the user.
 
 ## 🤝 Contributing to the kit
 
-`AGENTS.md` has the conventions and `docs/layout.md` the layout. This repository is public and
+`AGENTS.md` has the conventions the checks do not hold. This repository is public and
 used daily by its maintainer, so nothing personal, client-specific or secret may be committed:
 enable the guard with `git config core.hooksPath .githooks` (requires `gitleaks`; add your own denylist at
 `~/.config/sandcastle-kit/denylist`, and in `allowlist` beside it the few lines you mean to

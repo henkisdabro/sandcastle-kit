@@ -35,10 +35,8 @@ test("a fix the reviewer commits is proved by a test, not by an ungated line", (
   assert.match(p, /An `ungated` item is not that proof/);
 });
 
-test("the pool section forbids waiting, with a slot held, on anything that needs another slot", () => {
-  const a = read("docs", "architecture.md");
-  const pool = a.slice(a.indexOf("## `src/pool.ts`"), a.indexOf("## `src/usage.ts`"));
-  assert.match(pool, /Code that waits while holding a pool slot must not wait on anything that needs another slot/);
+test("the pool forbids waiting, with a slot held, on anything that needs another slot", () => {
+  assert.match(read("src", "pool.ts"), /Code that waits while holding a pool slot must not wait on anything that needs another slot/);
 });
 
 // A single-file run with no limit hung a pass for its tool's whole 15 minutes, and a python heredoc

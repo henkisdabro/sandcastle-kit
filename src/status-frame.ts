@@ -1,5 +1,5 @@
 // What the status view's frame says besides its ticket table, as plain data: the castle, the title line beside it,
-// the lanes (GLOSSARY.md) - run, machine, models, settings, plan - and the legend with its notes. Pure: no process,
+// the lanes - run, machine, models, settings, plan - and the legend with its notes. Pure: no process,
 // no file, no clock but the one given. No escape code and no layout: every piece of text is a segment
 // (`{ text, tone, bold? }`) whose tone is a name of the view's palette (`palette` in src/status-render.ts),
 // so `renderFrame` lays the facts out and colours them, and `sandcastle status --json --frame` hands the same facts

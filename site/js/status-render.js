@@ -244,7 +244,7 @@ function junction(win        , left        , right        , fill        , up    
 }
 
 // What the status view's frame says besides its ticket table, as plain data: the castle, the title line beside it,
-// the lanes (GLOSSARY.md) - run, machine, models, settings, plan - and the legend with its notes. Pure: no process,
+// the lanes - run, machine, models, settings, plan - and the legend with its notes. Pure: no process,
 // no file, no clock but the one given. No escape code and no layout: every piece of text is a segment
 // (`{ text, tone, bold? }`) whose tone is a name of the view's palette (`palette` in src/status-render.ts),
 // so `renderFrame` lays the facts out and colours them, and `sandcastle status --json --frame` hands the same facts
@@ -576,7 +576,7 @@ const rule = junction;
 // columns and rows, drawn as lines with the grid helpers (src/status-grid.ts). Pure: no process, no file, no
 // clock but the snapshot's.
 //
-// The layout fits the pane, with no fixed breakpoints: the header is the logo and the lanes (GLOSSARY.md) - run,
+// The layout fits the pane, with no fixed breakpoints: the header is the logo and the lanes - run,
 // machine, models, settings, plan - beside it while it and three of them fit, else in a row under it, and the
 // lanes that do not fit on one summary line. The table's fixed columns have set widths and give way in order in
 // a narrow pane; ACTIVITY takes the rest.
@@ -707,7 +707,7 @@ const tableColumns = (cols        , longest        )                            
   return [...fixed, { name: "ACTIVITY", width: Math.max(rest(), 3) }];
 };
 
-/** A labelled section of the header (GLOSSARY.md "Lane"): its name, in its top rule, and its three rows. */
+/** A labelled section of the header: its name, in its top rule, and its three rows. */
 
 /** The cells a lane needs: its widest row with a cell's padding, and room for its title (`─ RUN ─`). */
 const laneNeed = (lane      ) => Math.max(...lane.rows.map((r) => visibleWidth(r) + 2), lane.name.length + 4);

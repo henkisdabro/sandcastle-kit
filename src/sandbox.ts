@@ -1455,7 +1455,7 @@ export const dockerOptions = (project: Project, image: string, kind: SandboxKind
   // Raw sockets only (spoofed packets, ARP tricks on the runtime's network). Not "ALL": Sandcastle itself runs
   // `mkdir -p && chown` as root in the container for the parent directory of every file mount under the home (the Codex
   // auth file with CROSS_REVIEW=1, a project's file mount), which needs CHOWN and DAC_OVERRIDE, so every open failed
-  // (docs/architecture.md, "Capabilities"; test/sandbox-cap-drop.test.ts).
+  // (test/sandbox-cap-drop.test.ts).
   capDrop: ["NET_RAW"] as const,
   ...(typeof project.cpus === "number" ? { cpus: project.cpus } : {}),
   // Set at the open (`docker run --memory`, swap the same figure), beside `cpus`, so the project's `setup` steps (the

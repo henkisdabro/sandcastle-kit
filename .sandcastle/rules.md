@@ -57,7 +57,7 @@ This repository is sandcastle-kit itself. `AGENTS.md` is the rule book: read it 
 - **New tests go in a new file** under `test/`, named for what it tests (`test/preflight.test.ts`),
   not appended to an existing one, for the same reason. `pnpm test` picks up `test/*.test.ts`.
 - `skill/SKILL.md`'s `description` stays under 1,024 characters and the skill stays portable across
-  Claude Code, Codex and OpenCode (`docs/architecture.md` -> `skill/`).
+  Claude Code, Codex and OpenCode (`test/skill-portability.test.ts`).
 - Nothing personal in any file, commit or ticket comment: no names, emails, tokens, home paths or
   private repo names. A path in a test or fixture uses a placeholder home - `/home/user`, `/home/node`
   or `/home/agent` - never a made-up name under `/home` or `/Users`: `test/source-hygiene.test.ts` refuses any

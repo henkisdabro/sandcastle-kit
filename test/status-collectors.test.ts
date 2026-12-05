@@ -1,4 +1,4 @@
-// The status view's collectors (GLOSSARY.md): each source refreshed on its own, within its deadline, one refresh at
+// The status view's collectors: each source refreshed on its own, within its deadline, one refresh at
 // a time, its last good reading kept and marked stale when a refresh fails, a late answer dropped - first with a
 // made-up source, then with a project's real sources against the status fixture's fakes (test/status-fixture.ts):
 // the queue's minute, a failing source, everything ended when the view stops. No Docker, no network, no model calls.
