@@ -166,7 +166,7 @@ const HEADER_LABELS = ["state", "since", "ends", "started", "finished", "finishi
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 const noBars = (s: string) => squash(s.replace(/[░▒▓█▌▏▎▍▋▊▉]+/g, " "));
 
-/** A header's lanes, by name: each lane's name in the rule above its cells, or in a summary line. */
+/** A header's lanes (GLOSSARY.md), by name: each lane's name in the rule above its cells, or in a summary line. */
 const LANE = /[┌├┬┼]─ (RUN|MACHINE|MODELS|SETTINGS|PLAN) ─/g;
 const SUMMARY = /^(run|machine|models|settings|plan) {2}(.*)$/;
 const MACHINE_LABEL = /^(sandboxes|gates|this run|waiting) (.*)$/;
