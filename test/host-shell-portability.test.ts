@@ -113,7 +113,9 @@ test("the host's shell scripts are found, and the sandbox's are not among them",
 });
 
 test("no host shell script uses a bash 4 construct or a GNU-only flag", () => {
-  assert.deepEqual(hostScripts.flatMap((p) => lint(p, text(p))), []);
+  // The message carries the way out, so AGENTS.md need not: these scripts run under macOS's bash 3.2
+  // and BSD tools, which shellcheck has no dialect for.
+  assert.deepEqual(hostScripts.flatMap((p) => lint(p, text(p))), [], "use a bash 3.2 and BSD-safe form, or end a line that must keep it with `# portability-ok: <reason>`");
 });
 
 // One line per rule, each written the way a script would write it.

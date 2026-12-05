@@ -1,0 +1,13 @@
+#!/bin/sh
+# A commit subject is a Conventional Commit: `type: subject` or `type(scope): subject`, `!` for a
+# breaking change. The changelog and release notes are written from these subjects, and a subject
+# git or a tool writes itself (a merge, a revert, a fixup) passes as it is.
+set -eu
+subject=$(grep -v '^#' "$1" | sed -n '/./{p;q;}')
+types='feat|fix|docs|refactor|test|perf|chore|ci|build|style|revert|merge'
+if printf '%s\n' "$subject" | grep -Eq "^(($types)(\([^)]+\))?!?: .+|Merge |Revert \"|(fixup|squash|amend)! )"; then
+  exit 0
+fi
+echo "commit-msg: the subject must read 'type: subject' or 'type(scope): subject' (types: $types)." >&2
+echo "commit-msg: got: $subject" >&2
+exit 1
