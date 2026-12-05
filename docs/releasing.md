@@ -7,7 +7,8 @@ README's release and minimum Node badges. After a manual edit to `package.json`,
 `pnpm version:sync` yourself. It leaves dependency versions and historical examples alone.
 
 Move the Unreleased changes under the new changelog heading, then run `pnpm version:check` and
-the normal checks before committing and tagging `vX.Y.Z`. The check refuses a stale field, a
+the normal checks before committing; tag `vX.Y.Z` once macOS has passed on that commit (step 4
+of "At release"). The check refuses a stale field, a
 missing marker or a changelog whose latest release differs from `package.json`. `pnpm test` runs
 it too. A new current-version mention belongs in `scripts/version.mjs`'s field list and its
 regression test, so future bumps update it. Other badges describe capabilities or live CI status;
@@ -79,4 +80,8 @@ At release:
    `test/herdr-app-layout.test.ts` (part of `pnpm test`, skipped where there is no `herdr-app`) checks
    the lane cards there too, at a narrow, a half and a wide pane with long values: run `pnpm test` on
    that Mac.
-4. After the release is published, close the milestone and create the next one.
+4. Pull requests and pushes test on Linux only, so macOS must pass on the very commit that is
+   tagged. Push the release commit, dispatch `gh workflow run macos.yml --ref main`, and wait for
+   it and for Check (`gh run watch`). Tag the SHA both ran on (`gh run view --json headSha`), not
+   whatever main is by then: a run may have landed meanwhile.
+5. After the release is published, close the milestone and create the next one.

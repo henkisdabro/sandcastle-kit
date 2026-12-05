@@ -6,9 +6,11 @@
 //   node test/weights.ts [--write] READING...
 //
 // Every CI run of the suite keeps its shards' readings as artifacts (`weights-<os>-<shard>`), so
-// the table is refreshed from a green run on main, with no test run here:
+// the table is refreshed from green runs on main, with no test run here: a Check run for Linux and
+// a macOS run (macos.yml), each downloaded into the same directory:
 //
-//   gh run download RUN_ID --pattern 'weights-*' --dir "$TMPDIR/weights"
+//   gh run download CHECK_RUN_ID --pattern 'weights-*' --dir "$TMPDIR/weights"
+//   gh run download MACOS_RUN_ID --pattern 'weights-*' --dir "$TMPDIR/weights"
 //   node test/weights.ts --write "$TMPDIR/weights"
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
