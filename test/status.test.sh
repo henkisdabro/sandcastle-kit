@@ -17,6 +17,9 @@ KIT="$(cd "$(dirname "$0")/.." && pwd)"
 # A UTF-8 locale, so widths count characters: Linux runners often have only C.UTF-8.
 export LC_ALL="$(locale -a 2>/dev/null | grep -iE '^(c|en_US)\.utf-?8$' | head -1)"
 TMP=$(mktemp -d)
+# The launcher's preload, which status.sh loads too, keeps Node's compile cache in the temp directory: in a
+# test run that is the run's own, which in-temp.sh fails as a leak. Here it goes with TMP.
+export NODE_COMPILE_CACHE="$TMP/node-compile-cache"
 LIVE=""
 # Waited for, so bash does not report the killed job ("Terminated") on stderr, which a gate log then carries.
 cleanup() { [ -n "$LIVE" ] && { kill "$LIVE"; wait "$LIVE"; } 2>/dev/null; rm -rf "$TMP"; }
