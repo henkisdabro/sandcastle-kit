@@ -5,9 +5,8 @@ name: Check
 # against a fixture run. The view once showed a live run's green branches as
 # queued for over an hour, and nothing here would have noticed.
 #
-# Linux only: macOS runs nightly and before a release (macos.yml). Ten macOS minutes count
-# against an account's usage for every Linux one, and running macOS on every pull request and
-# again on every push to main made this workflow nearly all of the account's Actions use.
+# Linux only: macOS runs nightly and before a release (macos.yml, which says why). Keep the two
+# files' setup and test steps in step.
 
 # Push only on main: a branch's pushes are covered by its pull request, and
 # running both doubled every job.
@@ -33,14 +32,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Arm ran the suite 15-35% faster than x64 at every shard count tried,
-        # and 24.04 a little faster than 26.04.
-        os: [ubuntu-24.04-arm]
         # The status view checks, then the test files in four shards packed by
         # weight (test/shard.ts).
         part: [status, 1, 2, 3, 4]
-    name: ${{ matrix.os }} ${{ matrix.part }}
-    runs-on: ${{ matrix.os }}
+    name: ubuntu-24.04-arm ${{ matrix.part }}
+    # Arm ran the suite 15-35% faster than x64 at every shard count tried, and 24.04 a little
+    # faster than 26.04.
+    runs-on: ubuntu-24.04-arm
     # Each test has its own five-minute limit; this stops a hung process
     # holding a runner for the default six hours.
     timeout-minutes: 15
@@ -74,7 +72,7 @@ jobs:
       - if: matrix.part != 'status'
         uses: actions/upload-artifact@v7
         with:
-          name: weights-${{ matrix.os }}-${{ matrix.part }}
+          name: weights-ubuntu-24.04-arm-${{ matrix.part }}
           path: ${{ runner.temp }}/weights.json
           if-no-files-found: error
           retention-days: 30

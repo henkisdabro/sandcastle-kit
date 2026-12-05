@@ -1,18 +1,16 @@
 name: macOS
 
-# The suite and the status view on macOS, which check.yml no longer runs. Agents test only in the
-# Linux sandbox, and two tests that passed there failed on macOS (BSD `script`, a mise `node` shim)
-# until a maintainer ran them by hand; macOS also starts the status view under its own bash 3.2,
-# the bash the kit's users have there. test/full-check.sh runs the same checks on the maintainer's
-# Mac before a hand-made branch is pushed; this catches what landed without it.
+# The suite and the status view on macOS, which check.yml (Linux only) does not run. Agents test
+# only in the Linux sandbox, and two tests that passed there failed on macOS (BSD `script`, a mise
+# `node` shim); macOS also starts the status view under its own bash 3.2, the bash the kit's users
+# have there. test/full-check.sh runs the same on the maintainer's Mac before a hand-made branch is
+# pushed; this catches what landed without it.
 #
-# Nightly rather than on every pull request and push: ten macOS minutes count against an
-# account's usage for every Linux one, and the per-push runs were nearly all of it. The night's run
-# is skipped when main has not moved since its last green run here, and docs/releasing.md has a
-# release dispatch this by hand and tag the very commit it passed on.
-#
-# GitHub turns a schedule off after 60 days without activity in the repository, and says so by
-# email; turn it back on from the workflow's page in the Actions tab.
+# Nightly and by hand, not on every pull request and push: a macOS minute counts as ten Linux ones,
+# and the per-push runs were nearly all of the account's Actions use. docs/releasing.md has a
+# release dispatch this and tag the commit it passed on. GitHub turns a schedule off after 60 days
+# without activity in the repository, and says so by email; turn it back on from the workflow's
+# page in the Actions tab. Keep the setup and test steps in step with check.yml's.
 
 on:
   schedule:
@@ -25,14 +23,13 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
-  # Whether this commit of main has passed here already. Only a green run counts: a red, cancelled or
-  # timed-out one is tried again the next night, so a flake clears itself and a real failure stays red.
-  # A night's run that skips concludes green too, but only ever on a commit that already passed. A
-  # dispatched run always goes ahead, and so does Sunday's, since `macos-latest` and the LTS Node
-  # change under an unchanged commit. A failed lookup runs the tests rather than skipping them.
+  # A night's run is skipped when this commit of main has passed here already. Only a green run
+  # counts, so a red or cancelled one is tried again the next night: a flake clears itself and a
+  # real failure stays red. A skipping run concludes green too, but only on a commit that already
+  # passed. Sunday's run goes ahead regardless, since `macos-latest` and the LTS Node change under an
+  # unchanged commit; a failed lookup runs the tests rather than skipping them.
   changed:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
@@ -64,11 +61,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The status view, then the test files in two shards packed by weight (test/shard.ts):
-        # three jobs, not check.yml's five, since a night's run has no one waiting on it, and each
-        # job adds its own setup and a part-minute rounded up.
-        part: [status, 1, 2]
-    name: macos-latest ${{ matrix.part }}
+        # The test files in two shards packed by weight (test/shard.ts), the status view in the
+        # first: check.yml's five jobs would each add their own setup and a part-minute rounded up,
+        # and a night's run has no one waiting on it.
+        shard: [1, 2]
+    name: macos-latest ${{ matrix.shard }}
     runs-on: macos-latest
     # Each test has its own five-minute limit; this stops a hung process holding a runner for the
     # default six hours.
@@ -85,30 +82,28 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The view under the runner's bash and under macOS's own bash 3.2, through the status.sh
-      # wrapper. The two go side by side: each is a chain of processes started one after another,
-      # so together they share the runner's cores rather than fight for them.
+      # wrapper, side by side: each is a chain of processes started one after another, so together
+      # they share the runner's cores rather than fight for them.
       - parallel:
           - name: Status view
-            if: matrix.part == 'status'
+            if: matrix.shard == 1
             run: bash test/status.test.sh
           - name: Status view on bash 3.2
-            if: matrix.part == 'status'
+            if: matrix.shard == 1
             run: STATUS_BASH=/bin/bash bash test/status.test.sh
       # Three files at once, not node's default of cores - 1 (two on the 3-core runner): much of the
       # suite waits (timers, child processes) rather than computes. Five dispatched runs each way,
       # 20261017: the slowest shard's tests took 199 s (median; 179-214) against 272 s (259-311),
-      # with no failure in either. Each shard keeps its files' readings as check.yml's do.
-      - if: matrix.part != 'status'
-        run: >-
+      # with no failure in either.
+      - run: >-
           pnpm test:shard --test-concurrency=3
           --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=./test/weights-reporter.ts --test-reporter-destination="$RUNNER_TEMP/weights.json"
         env:
-          TEST_SHARD: ${{ matrix.part }}/2
-      - if: matrix.part != 'status'
-        uses: actions/upload-artifact@v7
+          TEST_SHARD: ${{ matrix.shard }}/2
+      - uses: actions/upload-artifact@v7
         with:
-          name: weights-macos-latest-${{ matrix.part }}
+          name: weights-macos-latest-${{ matrix.shard }}
           path: ${{ runner.temp }}/weights.json
           if-no-files-found: error
           retention-days: 30
