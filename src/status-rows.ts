@@ -6,7 +6,7 @@
 // The rules, in three passes: the live run's tickets as its record has them,
 // queued tickets nothing else knows, then the tickets with logs the record does not hold, whose state is
 // inferred from git, the logs and outcomes.json. A ticket state's group and word are the shared tables'
-// (mod/hooks/run-record.ts), never a copy of them.
+// (mod/hooks/run-record.ts), never a copy of them; the derived states are GLOSSARY.md's.
 
 import { DERIVED_STATES, GROUPS, isOutcomeKind, isTicketState, retriedNextTurn, WORDS, type OutcomeKind, type TicketState } from "../mod/hooks/run-record.ts";
 import { needsDecision } from "./autonomy.ts";
@@ -71,7 +71,7 @@ const RANK: Record<ViewGroup, number> = { working: 0, "needs you": 1, ready: 2, 
 const GLYPH: Record<ViewGroup, string> = { working: "●", "needs you": "!", ready: ">", queued: "○", blocked: "~", merged: "+", later: "…", "left over": "-", idle: "·" };
 const TONE: Record<ViewGroup, Tone> = { working: "ylw", "needs you": "hot", ready: "cyn", queued: "blu", blocked: "blu", merged: "grn", later: "gry", "left over": "gry", idle: "gry" };
 
-// The derived states, each in its group. Every one is named: a new derived state fails the type check here.
+// The derived states (GLOSSARY.md), each in its group. Every one is named: a new derived state fails the type check here.
 const DERIVED: Record<(typeof DERIVED_STATES)[number], ViewGroup> = { stalled: "needs you", orphaned: "needs you", "left over": "left over", finished: "ready", requeued: "queued", later: "later" };
 
 // A ticket state by the word the view shows for it.

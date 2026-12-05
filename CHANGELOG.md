@@ -17,8 +17,9 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 - **Contributing: the repository's own rules are checks, not prose.** A commit-msg hook holds
   subjects to Conventional Commits, and tests hold British spelling, no em dashes, `shellcheck`,
   import boundaries and the skill's portability. `AGENTS.md` keeps only what no check can catch;
-  `docs/architecture.md`, `docs/layout.md` and `GLOSSARY.md` are gone, after an ablation found
-  agents did as well here without them.
+  `docs/architecture.md` and `docs/layout.md` are gone, after an ablation found agents did as well
+  here without them. `GLOSSARY.md` stays: the skills that write and read it were not part of that
+  test.
 
 ## [0.28.0] - 2026-12-02
 

@@ -1,9 +1,9 @@
-// The status view's snapshot: everything the view knows at one moment - the run record and
+// The status view's snapshot (GLOSSARY.md): everything the view knows at one moment - the run record and
 // its tickets, the logs' last activity, the branches, the sandboxes, the machine pool and the queue - read
 // from the project's `.sandcastle/`, git, `docker` and `sandcastle queue --json`. Every frame is drawn from a
 // snapshot (src/status-rows.ts, src/status-render.ts), never from the sources themselves.
 //
-// Each source has a collector: the run record and logs, git, Docker, the queue and the machine
+// Each source has a collector (GLOSSARY.md): the run record and logs, git, Docker, the queue and the machine
 // pool. A collector refreshes its source in the background within a deadline, one refresh at a time, and keeps
 // its last good reading when one fails or is given up, marked stale; a result that comes after its deadline is
 // dropped. The plan's usage is a field of the run record, so it comes with the record. Every command runs in a
