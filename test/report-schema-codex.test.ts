@@ -20,7 +20,7 @@ process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-rsc-cache-")
 // CROSS_REVIEW is read at import.
 process.env.CROSS_REVIEW = "1";
 const on = await import("../src/agents.ts");
-const { agentFailure, codexReportCapture, COMPLETION_SIGNAL, passReport, withOutputSchema } = on;
+const { agentFailure, codexReportCapture, COMPLETION_SIGNAL, passReport } = on;
 const { gapOf: gapOfText, reportTiming, reviewGap, saidOf } = await import("../src/burndown.ts");
 const { MANAGED_SETTINGS } = await import("../src/sandbox.ts");
 
@@ -89,7 +89,8 @@ const crossAgent = async (agents: typeof import("../src/agents.ts")) => {
   assert.ok(agent, "CROSS_REVIEW=1 builds the codex provider");
   return agent;
 };
-const SCHEMA_FLAG = " --output-schema /etc/claude-code/report.schema.json";
+// As Sandcastle's `extraArgs` puts it on the command: each argument shell-quoted.
+const SCHEMA_FLAG = " '--output-schema' '/etc/claude-code/report.schema.json'";
 
 test("the codex command carries --output-schema before the readout suffix", async () => {
   const withSchema = (await crossAgent(on)).buildPrintCommand(options).command;
@@ -101,11 +102,8 @@ test("the codex command carries --output-schema before the readout suffix", asyn
   assert.ok(passReport(await crossAgent(on)), "the agent object gives its capture to the pass");
 });
 
-test("the schema file is where the sandbox has it, and a command of another shape is refused", () => {
-  assert.equal(`${MANAGED_SETTINGS}/report.schema.json`, SCHEMA_FLAG.trim().split(" ")[1]);
-  assert.equal(withOutputSchema("codex exec --json -m x"), `codex exec --json -m x${SCHEMA_FLAG}`);
-  assert.throws(() => withOutputSchema("claude -p --output-format stream-json"), /update withOutputSchema in src\/agents\.ts/);
-  assert.throws(() => withOutputSchema("codex --json -m x"), /update withOutputSchema/);
+test("the schema file is where the sandbox has it", () => {
+  assert.equal(`'${MANAGED_SETTINGS}/report.schema.json'`, SCHEMA_FLAG.trim().split(" ")[1]);
 });
 
 // ---- the capture

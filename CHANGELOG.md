@@ -9,6 +9,31 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ## [Unreleased]
 
+### Fixed
+
+- **A live run is no longer read as ended when `ps` fails once.** Under load a `ps` can fail on its
+  own (a fork refused), and the kit then read the run as dead: `sandcastle wait` returned,
+  `stop` and `pause` said no run was live, `report` called it killed and its Herdr tab was told it
+  had ended. The check now asks twice, and a process that still exists when `ps` cannot answer is
+  read as the live run. `sandcastle stop` signals only a process `ps` named as the run, and says
+  so when it could not. The run lock and the machine's sandbox slots already held through a
+  failed `ps`. (#1018)
+- **`sandcastle land` keeps a ticket open when a criterion was recorded unmet, also after you
+  commit on top of the branch.** It used to trust the record only while the branch sat at the
+  commit the run left, so after a fix commit it merged as `closes` and closed the ticket, and its
+  refusal printed a `closes` merge command where the run's summary said `part of`. The kit cannot
+  tell whether a later commit met the criterion, so it now merges as `part of` and leaves the
+  ticket open: close it yourself once the criterion is met. A new branch cut under the same name
+  is judged by the last run's record, not by the old branch's. (#1048)
+
+### Changed
+
+- **Codex's `--output-schema` flag goes through Sandcastle's own `extraArgs` option**, as the
+  Claude flags have since 0.29.0. (#877)
+- **Contributing: the Herdr app layout tests skip, saying why, when the app's checker never
+  starts.** On a busy Mac its job missed the app's 30 s connect deadline, and the whole pre-push
+  check went red on a starved process. A layout difference still fails. (#1057)
+
 ## [0.29.0] - 2026-12-10
 
 ### Upgrading

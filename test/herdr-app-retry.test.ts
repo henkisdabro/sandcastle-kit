@@ -1,12 +1,12 @@
 // When test/herdr-app-layout.test.ts runs `herdr-app check` a second time: only when the check failed
-// with the error `interrupted`. The samples are herdr-app 0.1.15's own output (`<dir>` is the mod's
+// with the error `interrupted`; and when it skips: only when the app's checker never connected. The samples are herdr-app 0.1.15's own output (`<dir>` is the mod's
 // temp folder), so this runs without the Herdr app installed.
 //
 //   pnpm test:file test/herdr-app-retry.test.ts
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { retryOnInterrupted } from "./herdr-app-retry.ts";
+import { checkerNeverStarted, retryOnInterrupted } from "./herdr-app-retry.ts";
 
 const INTERRUPTED = "interrupted\n    at render (<dir>/main.js?v=1:1:105)\n\n\ncheck failed: <dir>\n";
 const INTERRUPTED_REAL =
@@ -51,4 +51,17 @@ test("a pass, or output that is no failed check, is never run again", () => {
   assert.equal(retryOnInterrupted(asLayoutTest(PASSED, "")), false);
   assert.equal(retryOnInterrupted(""), false);
   assert.equal(retryOnInterrupted("interrupted\n"), false);
+});
+
+// herdr-app's own words on a Mac at load average 200 (`<label>` is the launchd job's name).
+const NEVER_STARTED =
+  "herdr-app: isolated checker failed: <label>: connect (30 seconds, job spawned): checker job did not connect before its deadline; state = xpcproxy; runs = 1; pid = 55764; last exit code = (never exited)\n";
+
+test("a checker that never connected is told from a failed check, a pass and an interrupted render", () => {
+  assert.equal(checkerNeverStarted(asLayoutTest("", NEVER_STARTED)), true);
+  for (const other of [THROWN, SYNTAX, UNKNOWN, INTERRUPTED]) assert.equal(checkerNeverStarted(asLayoutTest("", other)), false, other);
+  assert.equal(checkerNeverStarted(asLayoutTest(PASSED, "")), false);
+  assert.equal(checkerNeverStarted("herdr-app: isolated checker failed: <label>: the mod threw\n"), false);
+  // The same words inside a mod's own error are a failed check, not a checker that never started.
+  assert.equal(checkerNeverStarted(asLayoutTest("", `boom: ${NEVER_STARTED.trim()}\n    at render (<dir>/main.js:1:1)\n\ncheck failed: <dir>\n`)), false);
 });

@@ -17,7 +17,7 @@ import { constants as osConstants } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OperatorError } from "./errors.ts";
-import { commandOf } from "./live-runs.ts";
+import { commandOf, identifiedCommandOf } from "./live-runs.ts";
 import { withLockSync } from "./pool.ts";
 import { DOCKER_INFO_ENV } from "./runtime.ts";
 import { HOST_ENV } from "./terminal-host.ts";
@@ -26,6 +26,21 @@ import type { UsagePaused } from "../mod/hooks/run-record.ts";
 import { kitRunning, liveness, type Probe } from "../mod/hooks/run-live.ts";
 
 export const OUTPUT_LOG = ".sandcastle/logs/run-output.log";
+
+export type Stopped = { kind: "no run" } | { kind: "stopped"; pid: number } | { kind: "unconfirmed"; pid: number };
+
+/**
+ * `sandcastle stop`: SIGINT to the live run, what Ctrl-C sends it in its terminal. The signal goes only to a pid `ps`
+ * named as the kit's (`identified`): `probe` reads a pid `ps` could not answer for as live, which is right for a look
+ * and wrong for a signal, since a stale lock's pid may by then be some other process of the user's.
+ */
+export const stopRun = (root: string, probe: Probe = commandOf, identified: Probe = identifiedCommandOf, signal = (pid: number) => void process.kill(pid, "SIGINT")): Stopped => {
+  const pid = livePid(root, probe);
+  if (pid === undefined) return { kind: "no run" };
+  if (livePid(root, identified) !== pid) return { kind: "unconfirmed", pid };
+  signal(pid);
+  return { kind: "stopped", pid };
+};
 
 const lockFile = (root: string) => join(root, ".sandcastle/logs/run.lock");
 

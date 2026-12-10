@@ -38,7 +38,8 @@ const write = (root: string, file: string, text: string) => {
 };
 
 // `record`: what the run left behind for the branch - the heads record, the run record, or neither.
-const fixture = (record: { heads?: "at-head" | "moved" | "no-unmet"; run?: boolean } = {}) => {
+// `moved`: a person committed on top of the recorded head. `replaced`: the record is of a branch this one does not descend from.
+const fixture = (record: { heads?: "at-head" | "moved" | "replaced" | "no-unmet"; run?: boolean } = {}) => {
   const root = join(tmp, `repo${n++}`);
   mkdirSync(root);
   git(root, "init", "-q", "-b", "main");
@@ -51,9 +52,14 @@ const fixture = (record: { heads?: "at-head" | "moved" | "no-unmet"; run?: boole
   git(root, "add", "-A");
   git(root, "commit", "-q", "-m", "branch");
   const head = git(root, "rev-parse", "HEAD").out;
+  if (record.heads === "moved") {
+    write(root, "later.txt", "a later commit\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "a later commit");
+  }
   git(root, "checkout", "-q", "main");
   if (record.heads) {
-    const green = record.heads === "moved" ? "0".repeat(40) : head;
+    const green = record.heads === "replaced" ? "0".repeat(40) : head;
     recordHead(root, ID, { branch: BRANCH, green, ...(record.heads === "no-unmet" ? {} : { unmet: CRITERION }) }, "2026-10-01T00:00:00.000Z");
   }
   if (record.run) write(root, ".sandcastle/logs/run.json", JSON.stringify({ tickets: { [ID]: { state: "held", unmet: CRITERION } } }));
@@ -126,11 +132,22 @@ test("a branch with no recorded criterion lands and closes, as before", async ()
   }
 });
 
-test("a green record the branch has moved on from is not applied", async () => {
-  // A person worked on the branch after the run: the run's judgement of the old head does not carry over.
-  const f = fixture({ heads: "moved", run: true });
+test("a branch that has moved on from the head its criterion was recorded on still lands as part of its ticket", async () => {
+  // A person committed to the branch after the run. The kit cannot tell whether that met the criterion, so the ticket stays open.
+  const f = fixture({ heads: "moved" });
   const said = await f.land();
-  assert.match(said, /and closed it\./);
-  assert.equal(f.mergeSubjects(), `Merge ${BRANCH} (closes ${ID})`);
-  assert.match(f.ticketFile(), /^Status: done$/m);
+  assert.match(said, /as partly done/);
+  assert.equal(f.mergeSubjects(), `Merge ${BRANCH} (part of ${ID})`);
+  assert.match(f.ticketFile(), /^Status: ready-for-agent$/m);
+  assert.ok(f.ticketFile().includes(CRITERION));
+});
+
+test("a record of a branch this one does not descend from is not applied: the last run's record decides", async () => {
+  // The ticket's earlier branch landed or was deleted, and a new one was cut under the same name.
+  const closes = fixture({ heads: "replaced" });
+  assert.match(await closes.land(), /and closed it\./);
+  assert.equal(closes.mergeSubjects(), `Merge ${BRANCH} (closes ${ID})`);
+  const partly = fixture({ heads: "replaced", run: true });
+  assert.match(await partly.land(), /as partly done/);
+  assert.equal(partly.mergeSubjects(), `Merge ${BRANCH} (part of ${ID})`);
 });

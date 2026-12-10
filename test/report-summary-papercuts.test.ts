@@ -103,7 +103,7 @@ const write = (root: string, file: string, text: string) => {
   writeFileSync(join(root, file), text);
 };
 
-const protectedFixture = (unmet?: string) => {
+const protectedFixture = (unmet?: string, movedOn = false) => {
   const root = mkdtempSync(join(tmpdir(), "sandcastle-papercuts-"));
   const id = "demo-04";
   const branch = `agent/issue-${id}`;
@@ -117,6 +117,12 @@ const protectedFixture = (unmet?: string) => {
   git(root, "add", "-A");
   git(root, "commit", "-q", "-m", "branch");
   const head = git(root, "rev-parse", "HEAD").out;
+  if (movedOn) {
+    // A fix commit after the run recorded the branch: its head is no longer the recorded one.
+    write(root, "fix.txt", "a later fix\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "a later fix");
+  }
   git(root, "checkout", "-q", "main");
   if (unmet) recordHead(root, id, { branch, green: head, unmet }, "2026-10-01T00:00:00.000Z");
   const project = {
@@ -141,7 +147,9 @@ test("land's protected-path refusal prints the merge command with the closing su
   await assert.rejects(f.refuse(), (e: Error) => e.message.includes('`git merge --no-ff -m "Merge agent/issue-demo-04 (closes demo-04)" agent/issue-demo-04`'));
 });
 
-test("land's protected-path refusal says 'part of' where a criterion is recorded unmet", async () => {
-  const f = protectedFixture("the flag is not wired");
-  await assert.rejects(f.refuse(), (e: Error) => e.message.includes('-m "Merge agent/issue-demo-04 (part of demo-04)" agent/issue-demo-04'));
+test("land's protected-path refusal says 'part of' where a criterion is recorded unmet, also after a later commit on the branch", async () => {
+  for (const movedOn of [false, true]) {
+    const f = protectedFixture("the flag is not wired", movedOn);
+    await assert.rejects(f.refuse(), (e: Error) => e.message.includes('-m "Merge agent/issue-demo-04 (part of demo-04)" agent/issue-demo-04'), `moved on: ${movedOn}`);
+  }
 });

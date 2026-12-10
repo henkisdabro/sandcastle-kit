@@ -18,7 +18,7 @@ process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 const { gather } = await import("../src/report.ts");
 const { liveRuns } = await import("../src/herdr-plugin.ts");
 const { commandOf } = await import("../src/live-runs.ts");
-const { livePid, waitForRun } = await import("../src/detach.ts");
+const { livePid, stopRun, waitForRun } = await import("../src/detach.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 const { kitLikeProcess } = await import("./kit-process.ts");
 
@@ -133,6 +133,21 @@ test("wait and stop: a recycled pid in the lock and the record is not a run to w
   assert.equal(livePid(root), undefined, "stop has nothing to signal");
   const waited = await waitForRun(root, 0.2, 20);
   assert.deepEqual(waited, { ended: true }, "wait does not block on an unrelated process");
+});
+
+test("stop signals the run only when ps named it: a pid ps could not answer for is told from the run and left alone", () => {
+  const root = project({ pid: 100 });
+  writeFileSync(join(root, ".sandcastle/logs/run.lock"), "100 token other\n");
+  const signalled: number[] = [];
+  const signal = (pid: number) => void signalled.push(pid);
+  // `ps` answered, and it is the kit: signalled.
+  assert.deepEqual(stopRun(root, table({ 100: KIT_LINE }), table({ 100: KIT_LINE }), signal), { kind: "stopped", pid: 100 });
+  assert.deepEqual(signalled, [100]);
+  // `ps` could not answer: the lenient check reads the pid as live, the one before a signal does not.
+  assert.deepEqual(stopRun(root, () => RUN_COMMAND, () => undefined, signal), { kind: "unconfirmed", pid: 100 });
+  assert.deepEqual(signalled, [100], "a process ps could not name was signalled");
+  assert.deepEqual(stopRun(root, table({}), table({}), signal), { kind: "no run" });
+  assert.deepEqual(signalled, [100]);
 });
 
 test("wait: a live run is waited for, and its end ends the wait", async () => {

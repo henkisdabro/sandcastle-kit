@@ -275,16 +275,29 @@ export const sandboxOpener =
     };
   };
 
+/** Whether `commit` is `head` or one of its ancestors; false too when git does not have the commit. */
+const inHistory = (root: string, commit: string, head: string) => {
+  try {
+    sh("git", ["merge-base", "--is-ancestor", commit, head], root);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * The acceptance criterion a run recorded as unmet for the branch, so that landing it by hand does
  * what a run does: merge as "part of" the ticket and leave it open. The heads record is the one a
- * land-only run reads and is trusted only while the branch sits at the head it ended green on;
- * a branch a person moved on since is not judged by it. A branch with no green record (held before
- * it was recorded green) falls back to the last run record's `unmet` on the ticket. Neither: undefined.
+ * land-only run reads. It holds while the branch still has the head it was recorded on in its
+ * history, so also after a person committed on top: the kit cannot tell whether that commit met
+ * the criterion, and a ticket left open wrongly costs less than one closed wrongly (#1048). A
+ * branch with no such record (held before it was recorded green, or cut anew under the name of one
+ * that landed or was deleted) falls back to the last run record's `unmet` on the ticket. Neither:
+ * undefined.
  */
 export const recordedUnmet = (project: Project, id: string, branch: string, head: string): string | undefined => {
   const record = readHeads(project.root)[id];
-  if (record?.green && record.branch === branch) return record.green === head ? record.unmet || undefined : undefined;
+  if (record?.green && record.branch === branch && inHistory(project.root, record.green, head)) return record.unmet || undefined;
   try {
     const run = JSON.parse(readFileSync(join(project.root, ".sandcastle/logs/run.json"), "utf8"));
     const unmet = run?.tickets?.[id]?.unmet;
