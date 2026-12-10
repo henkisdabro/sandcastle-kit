@@ -40,7 +40,9 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   Claude flags have since 0.29.0. (#877)
 - **Contributing: the Herdr app layout tests skip, saying why, when the app's checker never
   starts.** On a busy Mac its job missed the app's 30 s connect deadline, and the whole pre-push
-  check went red on a starved process. A layout difference still fails. (#1057)
+  check went red on a starved process. A layout difference still fails. A render the app
+  interrupted is now run once more also when the app prints its own warnings ahead of the error.
+  (#1057)
 
 ## [0.29.0] - 2026-12-10
 

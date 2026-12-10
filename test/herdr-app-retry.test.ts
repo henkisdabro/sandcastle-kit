@@ -29,6 +29,15 @@ test("an interrupted render with the mod's own frames is run once more", () => {
   assert.equal(retryOnInterrupted(asLayoutTest("", INTERRUPTED_REAL)), true);
 });
 
+// What the app prints now: its own log lines ahead of the error (seen on a Mac at load average 80, herdr-app's `check`).
+const WARNED =
+  "WARN  herdr_app::mods: check: mod exec'd `sandcastle`; the child runs for real\nWARN  herdr_shell::engine::quickjs::scheduler: a reload stranded script tasks that will never settle\ninterrupted\n    at squeeze (<dir>/main.js?v=1:123:17)\n    at render (<dir>/main.js?v=1:896:1)\n\ncheck failed: <dir>\n";
+
+test("an interrupted render behind the app's own WARN lines is run once more, and a thrown one behind them is not", () => {
+  assert.equal(retryOnInterrupted(asLayoutTest("", WARNED)), true);
+  assert.equal(retryOnInterrupted(asLayoutTest("", WARNED.replace("\ninterrupted\n", "\nboom\n"))), false);
+});
+
 test("a render that throws is never run again", () => {
   assert.equal(retryOnInterrupted(asLayoutTest("", THROWN)), false);
 });

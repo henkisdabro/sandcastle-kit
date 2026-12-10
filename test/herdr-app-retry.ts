@@ -3,11 +3,11 @@
 // option to raise it), which under a full suite's load is a starved process, not a defect. A thrown error,
 // a syntax error, an unknown method or any other message is a defect and is never run again.
 
-/** True for a failed check whose error, the first non-empty line, is exactly `interrupted`. */
+/** True for a failed check whose error, the first non-empty line after the app's own `WARN` log lines, is exactly `interrupted`. */
 export function retryOnInterrupted(output: string): boolean {
   const lines = output.replace(/\r\n/g, "\n").split("\n");
   if (!lines.some((l) => l.startsWith("check failed: "))) return false;
-  const first = lines.find((l) => l.trim() !== "");
+  const first = lines.find((l) => l.trim() !== "" && !l.startsWith("WARN "));
   return first?.trim() === "interrupted";
 }
 
