@@ -16,7 +16,6 @@ import { claudeCode } from "@ai-hero/sandcastle";
 
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
-const { withSchema, withTools } = await import("../src/agents.ts");
 
 // The installed package's dist, every module of it: chunk names are content hashes and move between releases.
 const dist = dirname(fileURLToPath(import.meta.resolve("@ai-hero/sandcastle")));
@@ -33,29 +32,29 @@ const dockerChunk = (() => {
   return readFileSync(join(dist, from), "utf8");
 })();
 
-test("the claude command carries --output-format stream-json, where withTools and withSchema put their flags", () => {
-  const { command } = claudeCode("claude-sonnet-5-5", { effort: "high", captureSessions: false }).buildPrintCommand({ prompt: "x", dangerouslySkipPermissions: true });
-  // The real command takes both flags; a shape they refuse fails every Claude pass, so it fails here first.
-  assert.doesNotThrow(() => withSchema(withTools(command, ["Bash"]), "{}"), `Sandcastle ${pkg.version}: withTools / withSchema (src/agents.ts) refuse its claude command: ${command}`);
-  assert.match(command, /^claude .* --output-format stream-json /);
+test("the claude command ends in extraArgs, read per command and shell-quoted, where the kit puts --tools, --json-schema and --settings", () => {
+  let calls = 0;
+  const provider = claudeCode("claude-sonnet-5-5", { effort: "high", captureSessions: false, extraArgs: () => [`--tools`, `it's ${++calls}`] });
+  const options = { prompt: "x", dangerouslySkipPermissions: true };
+  const look = "claudeArgs (src/agents.ts) relies on it for every Claude pass";
+  assert.match(provider.buildPrintCommand(options).command, /^claude --print .* '--tools' 'it'\\''s 1'$/, `Sandcastle ${pkg.version} no longer puts extraArgs, quoted, at the end of its claude command; ${look}`);
+  assert.match(provider.buildPrintCommand(options).command, / '--tools' 'it'\\''s 2'$/, `Sandcastle ${pkg.version} no longer calls the extraArgs function per command; ${look}`);
 });
 
 test("the claude command runs --print with the prompt on stdin and no ' -p -' tail (0.14.1)", () => {
   const { command, stdin } = claudeCode("claude-sonnet-5-5", { effort: "high", captureSessions: false }).buildPrintCommand({ prompt: "the prompt", dangerouslySkipPermissions: true });
   assert.equal(stdin, "the prompt", `Sandcastle ${pkg.version} no longer hands the prompt to claude on stdin - check how a pass's prompt reaches it. Command: ${command}`);
   assert.match(command, /^claude --print /, `Sandcastle ${pkg.version}'s claude command no longer starts with "claude --print". Command: ${command}`);
-  assert.doesNotMatch(command, / -p( |$)/, `Sandcastle ${pkg.version}'s claude command carries " -p" again: withTools / withSchema (src/agents.ts) take it only at the end; check them`);
+  assert.doesNotMatch(command, / -p( |$)/, `Sandcastle ${pkg.version}'s claude command carries " -p" again: check that the kit's extraArgs (claudeArgs, src/agents.ts) still come after Sandcastle's flags`);
 });
 
 test("the agent provider's env is put on its command as exports (withAgentEnv), outside the kit's own wrapper", () => {
   // 0.14.0 prefixes each agent command with `export KEY='value'; ` for the agent's env (CLAUDE_CODE_DISABLE_AUTO_MEMORY,
   // the auto-compact window); the container's env stays the sandbox's alone. 0.12.0 dropped the agent's env altogether.
-  // It wraps the agent the kit hands to `run`, so withTools / withSchema still see a command that starts with "claude ".
   const wrapper = /var withAgentEnv = \(agent, sandboxProviderEnv\) => \{[\s\S]*?\n\};/.exec(index)?.[0] ?? "";
   assert.ok(
     wrapper,
-    `Sandcastle ${pkg.version} has no withAgentEnv: check how the agent's env (src/agents.ts's claude()) reaches a pass now, ` +
-      `and that withTools / withSchema still see a command that starts with "claude "; then update this test.`,
+    `Sandcastle ${pkg.version} has no withAgentEnv: check how the agent's env (src/agents.ts's claude()) reaches a pass now; then update this test.`,
   );
   assert.match(wrapper, /export \$\{key\}=\$\{shellEscape\(value\)\}; /, `Sandcastle ${pkg.version}: withAgentEnv no longer writes \`export KEY='value'; \` - check test/agent-env.test.ts`);
   assert.match(wrapper, /command: \w+\$?\d* \+ printCommand\.command/, `Sandcastle ${pkg.version}: withAgentEnv no longer puts the exports before the agent's own command`);

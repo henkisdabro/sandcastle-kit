@@ -1,7 +1,7 @@
-diff --git a/dist/chunk-CAAMXAUS.js b/dist/chunk-CAAMXAUS.js
-index 8e474964761a54dee13b0212fe41bf8d80633377..2056471d739adc8328088186e0d06882a9519fa0 100644
---- a/dist/chunk-CAAMXAUS.js
-+++ b/dist/chunk-CAAMXAUS.js
+diff --git a/dist/chunk-XQYORRHE.js b/dist/chunk-XQYORRHE.js
+index a7a3e31f4ed0e37222d79eef7419a88121371948..cf4e391aae0b925fee7b03f53197653451e00abc 100644
+--- a/dist/chunk-XQYORRHE.js
++++ b/dist/chunk-XQYORRHE.js
 @@ -889,7 +889,7 @@ var reuseCollidingWorktree = (collision, branch, worktreesDir) => Effect_exports
      const dirty = yield* hasUncommittedChanges(collision.path);
      yield* dirty ? Console_exports.warn(
@@ -12,10 +12,10 @@ index 8e474964761a54dee13b0212fe41bf8d80633377..2056471d739adc8328088186e0d06882
    }
    return yield* new WorktreeError({
 diff --git a/dist/index.js b/dist/index.js
-index bd5348a8e216293477f3bdd5dd96058c73989b1a..9d6dc933ea0aa14d5a8166993baecc2285b5869c 100644
+index 3cb294a39b7a0a858350691c20d0876cecc5570b..72e9bc15efb6ed92704094298a8a7f6c93d2de95 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -74,7 +74,7 @@ var agentStreamEmitterLayer = (onEvent) => Layer_exports.succeed(AgentStreamEmit
+@@ -81,7 +81,7 @@ var agentStreamEmitterLayer = (onEvent) => Layer_exports.succeed(AgentStreamEmit
  });
  
  // src/PromptPreprocessor.ts
@@ -24,7 +24,7 @@ index bd5348a8e216293477f3bdd5dd96058c73989b1a..9d6dc933ea0aa14d5a8166993baecc22
  var SHELL_BLOCK_MARKER = "";
  var MARKED_SHELL_BLOCK_PATTERN = new RegExp(
    `!${SHELL_BLOCK_MARKER}\`([^\`]+)\``,
-@@ -2250,7 +2250,7 @@ var startSandboxOnWorktree = ({
+@@ -2258,7 +2258,7 @@ var startSandboxOnWorktree = ({
        providerHandle: options._test.bindMountHandle
      };
    }
@@ -33,7 +33,7 @@ index bd5348a8e216293477f3bdd5dd96058c73989b1a..9d6dc933ea0aa14d5a8166993baecc22
    const env = mergeProviderEnv({
      resolvedEnv,
      agentProviderEnv: {},
-@@ -2385,9 +2385,7 @@ var prepareSandboxOnWorktree = (options, target) => Effect_exports.gen(function*
+@@ -2393,9 +2393,7 @@ var prepareSandboxOnWorktree = (options, target) => Effect_exports.gen(function*
  });
  var setUpWorktreeSandbox = (options, mountsToClean) => Effect_exports.gen(function* () {
    const hostRepoDir = yield* resolveCwd(options.cwd);

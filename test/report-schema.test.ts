@@ -55,24 +55,16 @@ test("the schema names the five fields the tags carry, and describes each", () =
 const options = { prompt: "do the ticket", dangerouslySkipPermissions: true };
 const quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
-test("a Claude pass's command carries the compact schema right after --output-format stream-json", () => {
+test("a Claude pass's command carries the compact schema last, after Sandcastle's flags and --tools", () => {
   const compact = JSON.stringify(schema);
   const { command } = on.implAgent().buildPrintCommand(options);
-  assert.ok(command.includes(` --output-format stream-json --json-schema ${quoted(compact)} --tools `));
   assert.equal(
-    command.replace(` --json-schema ${quoted(compact)}`, ""),
-    "claude --print --verbose --dangerously-skip-permissions --output-format stream-json --tools 'Bash,Read,Edit,Write,TaskStop' --model 'claude-sonnet-5-5' --effort high",
+    command,
+    `claude --print --verbose --dangerously-skip-permissions --output-format stream-json --model 'claude-sonnet-5-5' --effort high '--tools' 'Bash,Read,Edit,Write,TaskStop' '--json-schema' ${quoted(compact)}`,
   );
   // The shell reads the quoted schema back as the one argument, descriptions with apostrophes included.
   const back = execFileSync("sh", ["-c", `printf %s ${quoted(compact)}`], { encoding: "utf8" });
   assert.equal(back, compact);
-});
-
-test("a command of either Sandcastle shape takes the schema; one of another shape is refused", () => {
-  for (const tail of [" -p -", ""]) assert.equal(on.withSchema(`claude --print --output-format stream-json --model 'm'${tail}`, "{}"), `claude --print --output-format stream-json --json-schema '{}' --model 'm'${tail}`);
-  assert.throws(() => on.withSchema("claude --print -p - --extra", "{}"), /no longer has the shape/);
-  assert.throws(() => on.withSchema("claude --print --output-format stream-json -p - --extra", "{}"), /no longer has the shape/);
-  assert.throws(() => on.withSchema("codex exec -p -", "{}"), /no longer has the shape/);
 });
 
 test("a Codex agent has no capture", () => {

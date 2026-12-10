@@ -1,6 +1,6 @@
 // A sandbox pass loads only the built-in tools it uses (`--tools`) and runs with auto memory off: the tool
 // schemas are fixed prompt prefix paid on every turn. The pass's command is checked against the one
-// Sandcastle's own claudeCode builds, so a Sandcastle update that changes its shape fails here. No Docker.
+// Sandcastle's own claudeCode builds. No Docker.
 //
 //   pnpm test:file test/claude-tools-allow-list.test.ts
 
@@ -16,7 +16,7 @@ import { claudeCode } from "@ai-hero/sandcastle";
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-tools-")));
 process.env.XDG_CACHE_HOME = join(dir, "cache");
 process.env.XDG_CONFIG_HOME = join(dir, "config");
-const { BASE_TOOLS, configureTools, implAgent, toolsFor, withTools } = await import("../src/agents.ts");
+const { BASE_TOOLS, configureTools, implAgent, toolsFor } = await import("../src/agents.ts");
 const { loadProject } = await import("../src/config.ts");
 
 const BASE = "Bash,Read,Edit,Write,TaskStop";
@@ -26,7 +26,7 @@ const built = (resumeSession?: string) =>
     dangerouslySkipPermissions: true,
     resumeSession,
   });
-const toolsOf = (command: string) => command.match(/ --tools '([^']*)'/)?.[1];
+const toolsOf = (command: string) => command.match(/ '--tools' '([^']*)'/)?.[1];
 
 test("a pass with nothing kept loads Bash, Read, Edit, Write and TaskStop", () => {
   assert.deepEqual(BASE_TOOLS, ["Bash", "Read", "Edit", "Write", "TaskStop"]);
@@ -44,25 +44,12 @@ test("a kept agent or Codex skill adds no tool", () => {
   assert.deepEqual(toolsFor(["agent:reviewer", "codex-skill:verify"]), BASE_TOOLS);
 });
 
-// Sandcastle 0.14.0's command ends in " -p -"; 0.14.1 dropped that tail (upstream 7fdca8c6). Both shapes take the flag.
-const withTail = (command: string) => `${command} -p -`;
-
-test("--tools goes right after --output-format stream-json and nothing else changes, with or without the closing -p -", () => {
+test("--tools follows Sandcastle's own flags, a resumed pass's included, and nothing of its command changes", () => {
+  configureTools();
   for (const resume of [undefined, "session-1"]) {
-    for (const command of [built(resume).command, withTail(built(resume).command)]) {
-      const out = withTools(command, BASE_TOOLS);
-      assert.ok(out.includes(` --output-format stream-json --tools '${BASE}' `), out);
-      assert.equal(out.replace(` --tools '${BASE}'`, ""), command);
-    }
+    const { command } = implAgent().buildPrintCommand({ prompt: "x", dangerouslySkipPermissions: true, resumeSession: resume });
+    assert.ok(command.startsWith(`${built(resume).command} '--tools' '${BASE}' `), command);
   }
-  assert.equal(withTools("claude --print --output-format stream-json", BASE_TOOLS), `claude --print --output-format stream-json --tools '${BASE}'`);
-});
-
-test("a claude command of another shape is refused", () => {
-  assert.throws(() => withTools("claude --print --model m", BASE_TOOLS), /no longer has the shape.*src\/agents\.ts/);
-  assert.throws(() => withTools("codex exec --output-format stream-json -p -", BASE_TOOLS), /no longer has the shape.*src\/agents\.ts/);
-  assert.throws(() => withTools("claude --print --output-format stream-json -p - --extra", BASE_TOOLS), /no longer has the shape.*src\/agents\.ts/);
-  assert.throws(() => withTools("claude --print --output-format stream-jsonl -p -", BASE_TOOLS), /no longer has the shape/);
 });
 
 test("the implementer's pass runs with the allow-list and auto memory off", () => {

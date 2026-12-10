@@ -87,9 +87,9 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   every `config.worktree` (the main worktree's and each record's under `.git/worktrees/`),
   `.git/commondir`, each record's `commondir` and `gitdir` that exist when the sandbox opens, and
   the sandbox worktree's `.git` file read-only in every container, and creates `.git/hooks/`,
-  `.git/info/`, each `config.worktree` and a `.git/commondir` holding `.` on your machine when
+  `.git/info/`, each `config.worktree` and a `.git/commondir` holding `./` on your machine when
   they are missing, to mount them (the kit reads an empty `.git/hooks/` or `config.worktree`
-  as none, and a `commondir` holding `.`).
+  as none, and a `commondir` holding `./` or `.`).
   So in a sandbox `git config` without `--global` fails (`--worktree` too, and so `git
   sparse-checkout`), and a setup step that installs hooks or
   writes repo config (`husky`, `pre-commit install`, `lefthook install`, `git lfs install --local`)
@@ -182,7 +182,7 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   adds there would run on a `git status` that looks into a submodule.
   So is `.git/commondir`, checked before any git command runs: one that names anything but the
   repository itself (a path, a symlink, a FIFO) would point git at another repository's config and
-  hooks. Absent and `.` read alike.
+  hooks. Absent, `.` and `./` read alike.
   So are the inputs that swap which objects git reads: every replace ref (`refs/replace/*`, loose or
   packed, read through `git for-each-ref`), `.git/shallow` and `.git/objects/info/alternates`.
   One added or changed mid-run stops the run, naming it, since it could hide what a branch changes.

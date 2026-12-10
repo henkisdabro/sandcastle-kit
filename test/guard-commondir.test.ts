@@ -1,6 +1,7 @@
 // The shared-.git check covers the main checkout's `.git/commondir`, which git follows in any git directory: one that names
 // anything but the repository itself stops the run, before any git command runs (git fails on a bad one and hangs on a
-// FIFO). Absent and a file holding `.` read alike: Sandcastle creates `.` at each sandbox open.
+// FIFO). Absent and a file holding `.` or `./` read alike: Sandcastle creates `./` at each sandbox open (`.` before 0.16.0,
+// which a later open rewrites as `./`).
 //
 //   pnpm test:file test/guard-commondir.test.ts
 
@@ -32,13 +33,22 @@ const stopMessage = (project: Project, before: ReturnType<typeof gitFingerprint>
   return said;
 };
 
-test("a commondir holding . created mid-run, with or without a line end, does not stop the run", () => {
+test("a commondir holding . or ./ created mid-run, with or without a line end, does not stop the run", () => {
   const { project, file } = repo();
   const before = gitFingerprint(project);
-  writeFileSync(file, ".");
-  assert.doesNotThrow(() => assertGitUnchanged(project, before, "after #1"));
+  for (const [n, text] of [".", ".\n", "./", "./\n"].entries()) {
+    writeFileSync(file, text);
+    assert.doesNotThrow(() => assertGitUnchanged(project, before, `after #${n + 1}`), JSON.stringify(text));
+  }
+});
+
+test("a commondir holding . that Sandcastle rewrites as ./ mid-run does not stop the run, and the next start takes it", () => {
+  const { project, file } = repo();
   writeFileSync(file, ".\n");
-  assert.doesNotThrow(() => assertGitUnchanged(project, before, "after #2"));
+  const before = gitFingerprint(project);
+  writeFileSync(file, "./\n");
+  assert.doesNotThrow(() => assertGitUnchanged(project, before, "after #1"));
+  assert.doesNotThrow(() => assertCommondir(project));
 });
 
 test("a commondir holding . and then removed does not stop the run", () => {
@@ -56,7 +66,7 @@ test("a commondir rewritten to a missing path stops the run naming it, not with 
   writeFileSync(file, "../other");
   const said = stopMessage(project, before);
   assert.match(said, /\.git\/commondir changed while sandboxes ran: it names "\.\.\/other"/);
-  assert.match(said, /printf \. > \.git\/commondir/);
+  assert.match(said, /printf \.\/ > \.git\/commondir/);
 });
 
 test("a commondir rewritten to another valid repository's .git stops the run naming it", () => {

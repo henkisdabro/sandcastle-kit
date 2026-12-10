@@ -9,7 +9,25 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Built on Sandcastle 0.19.0** (from 0.15.0), with the kit's patch remade for it. Nothing to do
+  in a project: `pnpm install` in the kit, which `/sandcastle update` runs, brings it in. The
+  `.git/commondir` Sandcastle creates in the main checkout now holds `./`, and a sandbox open
+  rewrites the `.` an earlier one left there, so pygit2 and other libgit2 tools open the checkout
+  again; the kit reads `.` and `./` alike. Most of a sandbox's environment now reaches `docker
+  run` by name, with the value in the Docker CLI's own environment rather than on its command
+  line, where any user of the machine could read a token; a value stays on the command line when
+  it is empty or its key is one the CLI reads itself (`PATH`, `HOME`, `DOCKER_*`, a proxy). When
+  `git status` fails in a worktree at a sandbox's close, Sandcastle now keeps the worktree, where
+  it used to remove it as clean. (#1053)
+
 ### Changed
+
+- **A Claude pass's `--tools`, `--json-schema` and `--settings` flags go through Sandcastle's own
+  `extraArgs` option** (0.17.0), at the end of its command, where the kit used to rewrite the
+  command string. The kit's install no longer lifts the release-age cooldown for Sandcastle
+  0.15.0. (#1053, #1040)
 
 - **`sandcastle` starts about a third faster.** It keeps V8's compiled code for its modules in
   Node's compile cache, in the temp directory, so a warm start takes about 0.2 s rather than 0.3 s.

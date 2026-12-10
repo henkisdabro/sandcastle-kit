@@ -1,7 +1,8 @@
 // A sandbox that takes too long to start (Sandcastle's 120 s `ContainerStartTimeoutError`, or the `docker run` of
 // `sandcastle lean`'s hook check ending at its time limit) is an `OperatorError` naming the cause and the fix, which
-// `cli.ts` prints as a message with no stack trace. The library's error is built the way it arrives through
-// `Effect.runPromise` (a `FiberFailure` that keeps the message); `docker` is a fake shell script. No Docker, model or network.
+// `cli.ts` prints as a message with no stack trace. The library's error is built both ways it has arrived: wrapped in a
+// `FiberFailure` that keeps the message (to 0.15.0), and the tagged error itself (0.16.0 on). `docker` is a fake shell
+// script. No Docker, model or network.
 //
 //   pnpm test:file test/container-start-timeout.test.ts
 
@@ -25,7 +26,7 @@ const project = () => {
   return { root, name: "fixture", baseBranch: "main" } as Project;
 };
 
-/** What `createSandbox` rejects with when the container does not start in time: `runPromise` wraps the tagged error. */
+/** What `createSandbox` rejected with to Sandcastle 0.15.0 when the container did not start in time: `runPromise` wrapped the tagged error. */
 const libraryTimeout = (message: string) => Object.assign(new Error(message), { name: "(FiberFailure) Error" });
 
 const NAMES_CAUSE_AND_FIX = /Docker took longer than 120 s to start a container.*busy.*retry once the machine is quieter/s;
@@ -41,7 +42,7 @@ test("a sandbox open that hits the container-start timeout is an OperatorError n
   }
 });
 
-test("the timeout is read from the tagged error too, with its own figure", () => {
+test("the timeout is read from the tagged error itself, as 0.16.0 on throws it, with its own figure", () => {
   const error = containerStartTimeout(Object.assign(new Error("x"), { _tag: "ContainerStartTimeoutError", timeoutMs: 90_000 }));
   assert.match(error?.message ?? "", /longer than 90 s to start a container/);
 });

@@ -27,7 +27,6 @@ import { readFileSync } from "node:fs";
 import { claudeCode, codex } from "@ai-hero/sandcastle";
 import type { ProjectConfig } from "./config.ts";
 import { cutAtWord, OperatorError, promptExpansionLine } from "./errors.ts";
-import { shq } from "./generated.ts";
 import { redact } from "./worktree-lock.ts";
 import { CODEX_RATE_LIMITS_READOUT } from "./usage.ts";
 
@@ -137,44 +136,11 @@ export const configureAttribution = (on: boolean) => {
   ATTRIBUTION = on;
 };
 
-// Where the kit's flags go in Sandcastle's claude command: right after `--output-format stream-json`, which both of
-// its shapes carry - 0.14.0's, which ends in ` -p -`, and the later one that drops that tail (upstream 7fdca8c6).
-const STREAM_JSON = " --output-format stream-json";
-
-/**
- * Sandcastle's claude command with `flag` inserted after `--output-format stream-json`. Refuses a command of
- * another shape (not claude's, no stream-json output, or a ` -p -` that is not its end), naming `what` and the
- * function to update: a flag put in the wrong place, or dropped, must never run passes without it.
- */
-const withFlag = (command: string, flag: string, what: string, fn: string): string => {
-  const at = / --output-format stream-json(?= |$)/.exec(command)?.index;
-  const strayTail = command.includes(" -p -") && !command.endsWith(" -p -");
-  if (!command.startsWith("claude ") || at === undefined || strayTail) {
-    throw new Error(
-      `Sandcastle's claude command no longer has the shape the ${what} needs (starts with "claude ", carries "${STREAM_JSON.trim()}", any " -p -" at its end): update ${fn} in src/agents.ts. Command: ${command}`,
-    );
-  }
-  const after = at + STREAM_JSON.length;
-  return `${command.slice(0, after)} ${flag}${command.slice(after)}`;
-};
-
-/**
- * Sandcastle's claude command with `--tools '<list>'` (`withFlag`): an unknown tool name in `--tools` is ignored
- * silently by Claude Code, and a Sandcastle update that moved the command's shape must never run passes without the cut.
- */
-export const withTools = (command: string, tools: readonly string[]): string => withFlag(command, `--tools '${tools.join(",")}'`, "--tools allow-list", "withTools");
-
 // The schema as the command carries it: compact, read on the host when the first command is built (the file is also
 // mounted at /etc/claude-code, but the flag takes the schema itself).
 let REPORT_SCHEMA_JSON: string | undefined;
 const reportSchemaJson = () =>
   (REPORT_SCHEMA_JSON ??= JSON.stringify(JSON.parse(readFileSync(new URL("../container/report.schema.json", import.meta.url), "utf8"))));
-
-/**
- * Sandcastle's claude command with `--json-schema '<schema>'` (`withFlag`), as `withTools` adds `--tools`: a flag put
- * in the wrong place would run every pass without the report and record "no result" for it.
- */
-export const withSchema = (command: string, schema: string): string => withFlag(command, `--json-schema ${shq(schema)}`, "--json-schema flag", "withSchema");
 
 // Where the sandbox has the schema file: `MANAGED_SETTINGS` (src/sandbox.ts, which imports this module) and the file's name;
 // `test/report-schema-codex.test.ts` holds the two together.
@@ -182,8 +148,8 @@ const SANDBOX_REPORT_SCHEMA = "/etc/claude-code/report.schema.json";
 
 /**
  * The library's codex command with ` --output-schema <file>` appended (before the kit's readout suffix, which `codexAgent` adds
- * after it). Refuses a command that does not start with `codex exec `, as `withTools` refuses another shape of claude's: a
- * flag put on a command it does not belong to must never run passes without the report.
+ * after it). Refuses a command that does not start with `codex exec `: a flag put on a command it does not belong to must
+ * never run passes without the report.
  */
 export const withOutputSchema = (command: string): string => {
   if (!command.startsWith("codex exec ")) {
@@ -494,8 +460,20 @@ export const claudeEnv = (): Record<string, string> => ({
 export const CACHE_TTL_KEY = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 const SHORT_CACHE = { [CACHE_TTL_KEY]: "5m" };
 
+// The kit's flags on every Claude pass: the tool allow-list, the report schema and, attribution off, Claude Code's own
+// "no attribution" settings. Sandcastle calls this each time it builds a command (`extraArgs`), so TOOLS, ATTRIBUTION and
+// the schema are read as they stand then, and puts each value, shell-quoted, after its own flags. The kit passes no
+// Sandcastle `config`, which would be a second `--settings` ahead of this one.
+const claudeArgs = (): string[] => [
+  "--tools",
+  TOOLS.join(","),
+  ...(ATTRIBUTION ? [] : ["--settings", JSON.stringify(NO_ATTRIBUTION)]),
+  "--json-schema",
+  reportSchemaJson(),
+];
+
 const claude = (model: string, effort: Effort, passEnv: Record<string, string> = {}) => {
-  const provider = claudeCode(model, { effort, captureSessions: false, env: { ...claudeEnv(), ...passEnv } });
+  const provider = claudeCode(model, { effort, captureSessions: false, env: { ...claudeEnv(), ...passEnv }, extraArgs: claudeArgs });
   const capture = reportCapture();
   const agent = {
     ...provider,
@@ -503,9 +481,7 @@ const claude = (model: string, effort: Effort, passEnv: Record<string, string> =
       const printed = provider.buildPrintCommand(options);
       // Each command is one iteration: the capture keeps the finished one's report and describes the last one's facts.
       capture.reset();
-      const tooled = withTools(printed.command, TOOLS);
-      const command = ATTRIBUTION ? tooled : withFlag(tooled, `--settings ${shq(JSON.stringify(NO_ATTRIBUTION))}`, "--settings flag", "claude");
-      return { ...printed, command: withSchema(command, reportSchemaJson()) };
+      return printed;
     },
     parseStreamLine(line: string) {
       const events = provider.parseStreamLine(line);
@@ -626,8 +602,8 @@ export const implAgent = (o: Override = {}) => claude(o.model ?? IMPL_MODEL, o.e
 export const resolveAgent = (o: Override = {}) => claude(o.model ?? IMPL_MODEL, o.effort ?? IMPL_EFFORT, SHORT_CACHE);
 
 /**
- * One readable line for an agent that failed. The library's error is "(FiberFailure) AgentError:
- * claude-code exited with code 1:" with the cause on the next line as `[claude-code:<code>] {json}`;
+ * One readable line for an agent that failed. The library's error is "claude-code exited with code 1:" (behind
+ * "(FiberFailure) AgentError: " to Sandcastle 0.15.0) with the cause on the next line as `[claude-code:<code>] {json}`;
  * the first line alone hid the cause, the whole thing broke the run pane's line mid-JSON. From Sandcastle 0.13.0 an
  * error the agent reported in its stream (claude's `result` with `is_error`, codex's `turn.failed`) is
  * "<agent> reported an error:" with the cause as plain text on the next line, which is kept: the crashed note said

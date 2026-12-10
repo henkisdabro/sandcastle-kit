@@ -58,8 +58,8 @@ const slowStart = (seconds: number, what: string) =>
 
 /**
  * Sandcastle's container-start timeout (`ContainerStartTimeoutError`, 120 s), as an `OperatorError`, or undefined for
- * any other error. The library runs its effects through `runPromise`, so the error arrives wrapped in a
- * `FiberFailure` whose name or message still carries the tag and the milliseconds; both are read, whichever form it has.
+ * any other error. To Sandcastle 0.15.0 the error arrived wrapped in a `FiberFailure` whose name or message still carried
+ * the tag and the milliseconds; 0.16.0 on throws the tagged error itself. Both are read, whichever form it has.
  */
 export const containerStartTimeout = (error: unknown): SlowStartError | undefined => {
   const e = error as { _tag?: string; name?: string; message?: string; timeoutMs?: number } | undefined;
@@ -144,8 +144,8 @@ export const sameExpansionFailure = (a: string, b: string): boolean => {
 /**
  * The cleaned line of a failed prompt expansion (a shell expression of the prompt that exited non-zero, or timed out), or
  * undefined for any other error. It is the ticket's setup, not its work, when every ticket fails the same way: the
- * token cannot see the repo, `gh` is not signed in. The library runs its effects through `runPromise`, so the error
- * arrives as a `FiberFailure` whose name or message carries the tag (`(FiberFailure) PromptError`); both are read. The
+ * token cannot see the repo, `gh` is not signed in. To Sandcastle 0.15.0 the error arrived as a `FiberFailure` whose name or
+ * message carried the tag (`(FiberFailure) PromptError`); 0.16.0 on throws the tagged error itself. Both are read. The
  * command's stderr is on the lines after the first, so the first non-empty line of it follows the command.
  */
 export const promptExpansionLine = (error: unknown): string | undefined => {
