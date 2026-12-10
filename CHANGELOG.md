@@ -9,6 +9,14 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ## [Unreleased]
 
+### Upgrading
+
+- **A `gateEnv` or `agentEnv` that names a variable the dynamic loader reads (`LD_*`, `DYLD_*`) is
+  now refused when the config loads.** Since Sandcastle 0.19.0 a sandbox's variables reach `docker
+  run` through the Docker CLI's own environment on your machine, so a library path meant for the
+  image would also apply to the CLI. Set such a variable with `ENV` in the project's Dockerfile.
+  (#1055)
+
 ### Fixed
 
 - **A live run is no longer read as ended when `ps` fails once.** Under load a `ps` can fail on its
@@ -32,7 +40,9 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   Claude flags have since 0.29.0. (#877)
 - **Contributing: the Herdr app layout tests skip, saying why, when the app's checker never
   starts.** On a busy Mac its job missed the app's 30 s connect deadline, and the whole pre-push
-  check went red on a starved process. A layout difference still fails. (#1057)
+  check went red on a starved process. A layout difference still fails. A render the app
+  interrupted is now run once more also when the app prints its own warnings ahead of the error.
+  (#1057)
 
 ## [0.29.0] - 2026-12-10
 

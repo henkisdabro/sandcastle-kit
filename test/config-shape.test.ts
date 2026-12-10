@@ -62,6 +62,9 @@ test("gateEnv and agentEnv take variable names, and gateEnv no agent credential"
   await refused('gateEnv: "NPM_TOKEN"', /`gateEnv` must be a list of environment variable names/);
   await refused('agentEnv: ["NOT A NAME"]', /`agentEnv` must be a list of environment variable names/);
   await refused('gateEnv: ["NPM_TOKEN", "GH_TOKEN"]', /`gateEnv` names GH_TOKEN, an agent's credential/);
+  // #1055: Sandcastle 0.19.0 sets a sandbox's variables in the host Docker CLI's own environment, where the loader reads these.
+  await refused('agentEnv: ["SERVICE_KEY", "LD_PRELOAD"]', /`agentEnv` names LD_PRELOAD, which the dynamic loader reads.*Dockerfile/s);
+  await refused('gateEnv: ["DYLD_INSERT_LIBRARIES", "LD_LIBRARY_PATH"]', /`gateEnv` names DYLD_INSERT_LIBRARIES, LD_LIBRARY_PATH, which the dynamic loader reads/);
   const project = await load(`export default { ${ok}, gateEnv: ["NPM_TOKEN"], agentEnv: ["SERVICE_KEY"] };\n`);
   assert.deepEqual([project.gateEnv, project.agentEnv], [["NPM_TOKEN"], ["SERVICE_KEY"]]);
 });
