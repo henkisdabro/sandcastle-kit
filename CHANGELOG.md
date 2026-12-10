@@ -9,6 +9,14 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ## [Unreleased]
 
+### Upgrading
+
+- **A `gateEnv` or `agentEnv` that names a variable the dynamic loader reads (`LD_*`, `DYLD_*`) is
+  now refused when the config loads.** Since Sandcastle 0.19.0 a sandbox's variables reach `docker
+  run` through the Docker CLI's own environment on your machine, so a library path meant for the
+  image would also apply to the CLI. Set such a variable with `ENV` in the project's Dockerfile.
+  (#1055)
+
 ### Fixed
 
 - **A live run is no longer read as ended when `ps` fails once.** Under load a `ps` can fail on its

@@ -447,6 +447,10 @@ const checkShape = (config: ProjectConfig) => {
     // A gate runs the branch's code: the agents' credentials never reach it (src/worktree-lock.ts).
     const agents = key === "gateEnv" ? keys.filter((k) => AGENT_CREDENTIALS.includes(k)) : [];
     if (agents.length) refuse(`\`gateEnv\` names ${agents.join(", ")}, an agent's credential: a gate runs code an agent wrote and never gets one.`);
+    // Sandcastle (0.19.0 on) hands `docker run` a sandbox's variables through the Docker CLI's own environment, where the
+    // host's dynamic loader reads these: a library path meant for the image would be applied to the CLI on the host (#1055).
+    const loader = keys.filter((k) => /^(LD|DYLD)_/.test(k));
+    if (loader.length) refuse(`\`${key}\` names ${loader.join(", ")}, which the dynamic loader reads: it would also be set for the Docker CLI on this machine. Set it in the image instead, with \`ENV\` in the project's Dockerfile.`);
   }
   for (const key of ["keep", "dropHooks"] as const) if (config.lean?.[key] !== undefined && !isStrings(config.lean[key])) refuse(`\`lean.${key}\` must be a list of strings.`);
   for (const entry of config.lean?.keep ?? []) {
