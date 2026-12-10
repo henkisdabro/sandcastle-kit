@@ -19,7 +19,7 @@ const options = { prompt: "do the ticket", dangerouslySkipPermissions: true };
 // The Codex command's side is held by test/report-schema-codex.test.ts, whose default instance is this one.
 test("Claude's command carries the report schema, even with REPORT_SCHEMA=0 in the environment, and the agent has its capture", () => {
   const agent = dflt.implAgent();
-  assert.match(agent.buildPrintCommand(options).command, / --output-format stream-json --json-schema '/);
+  assert.match(agent.buildPrintCommand(options).command, / '--json-schema' '\{/);
   assert.ok(dflt.passReport(agent));
   assert.equal("REPORT_SCHEMA" in dflt, false);
 });

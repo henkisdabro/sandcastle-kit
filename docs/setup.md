@@ -52,8 +52,7 @@ Then edit, in this order:
    `--disable-dev-shm-usage`: a sandbox gets the runtime's default `/dev/shm`, 64 MB on Docker (some
    runtimes give more), and a heavy page can crash there (`Navigation failed because page crashed!`)
    on the branch and on the base alike.
-   The kit passes no `--shm-size`, since the `docker run` builder of `@ai-hero/sandcastle` has no
-   such option.
+   The kit passes no `--shm-size`.
 4. **Lean and hooks** - `sandcastle lean` lists what the repo would load into each sandbox and
    checks every kept hook.
    Keep nothing unless a run needs it; drop only host-only hooks.

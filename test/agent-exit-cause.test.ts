@@ -22,6 +22,11 @@ test("the crashed note carries the process's stderr line", () => {
   assert.equal(agentFailure(exited("Invalid API key · Please run /login")), "claude-code exited with code 1: Invalid API key · Please run /login");
 });
 
+test("the note reads the same from the error itself, as Sandcastle 0.16.0 on throws it: no FiberFailure around it", () => {
+  const unwrapped = Object.assign(new Error("claude-code exited with code 1:\nInvalid API key · Please run /login"), { name: "AgentError", _tag: "AgentError" });
+  assert.equal(agentFailure(unwrapped), "claude-code exited with code 1: Invalid API key · Please run /login");
+});
+
 test("the crashed note stays the first line when the detail is only stream JSON", () => {
   assert.equal(agentFailure(exited('{"type":"system"}\n{"type":"result","is_error":true}')), "claude-code exited with code 1");
 });

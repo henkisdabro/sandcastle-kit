@@ -16,7 +16,7 @@ const agents = await import("../src/agents.ts");
 const { resolveSettings, settingsGroup } = await import("../src/run-settings.ts");
 
 const options = { prompt: "do the ticket", dangerouslySkipPermissions: true };
-const FLAG = `--settings '{"attribution":{"commit":"","pr":"","sessionUrl":false},"includeCoAuthoredBy":false}'`;
+const FLAG = `'--settings' '{"attribution":{"commit":"","pr":"","sessionUrl":false},"includeCoAuthoredBy":false}'`;
 const resolve = (machine: Record<string, unknown>) => resolveSettings({ env: {}, project: {}, machine });
 
 test("by default a pass's command sets no attribution", () => {

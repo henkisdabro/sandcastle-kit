@@ -354,9 +354,10 @@ const configWorktreeAt = (path: string) => {
 
 // Why the main checkout's `.git/commondir` is not one git follows to the repository itself, in a few words, or undefined.
 // Git reads that file in any git directory, so one that names another directory points the host's git at that directory's
-// config and hooks. Absent and a regular file holding `.` read alike: Sandcastle (0.14.2 on) creates `.` at each sandbox
-// open, so reading it as a change would stop every run at its second open (the lesson of `config.worktree`). Told by `lstat`
-// only, never opened unless a regular file: a blocking read of a FIFO would hang the run, and `sh` has no timeout.
+// config and hooks. Absent and a regular file holding `.` or `./` read alike: Sandcastle creates one at each sandbox open
+// (`.` from 0.14.2, `./` from 0.16.0, which also rewrites a `.` it finds), so reading it as a change would stop every run
+// at its second open (the lesson of `config.worktree`). Told by `lstat` only, never opened unless a regular file: a
+// blocking read of a FIFO would hang the run, and `sh` has no timeout.
 const commondirState = (path: string): string | undefined => {
   const at = lstatSync(path, { throwIfNoEntry: false });
   if (!at) return undefined;
@@ -368,7 +369,7 @@ const commondirState = (path: string): string | undefined => {
     } catch {
       return "cannot be read";
     }
-    return text === "." ? undefined : `names ${JSON.stringify(text.length > 80 ? text.slice(0, 80) : text)}`;
+    return text === "." || text === "./" ? undefined : `names ${JSON.stringify(text.length > 80 ? text.slice(0, 80) : text)}`;
   }
   if (at.isSymbolicLink()) return "is a symlink";
   if (at.isDirectory()) return "is a directory";
@@ -377,7 +378,7 @@ const commondirState = (path: string): string | undefined => {
 };
 
 /**
- * Stops on a main checkout's `.git/commondir` that is anything but absent or `.`, before any git call (git fails on a bad
+ * Stops on a main checkout's `.git/commondir` that is anything but absent, `.` or `./`, before any git call (git fails on a bad
  * one and hangs on a FIFO). With `when` (mid-run) it is a `GuardStop`; without, an `OperatorError`, so nothing starts on a
  * redirected repository. A project root that is a linked worktree has a `.git` file, not a directory: its own record,
  * `commondir` included, is already watched by `personRecords`, since it is not a kit record.
@@ -387,7 +388,7 @@ export const assertCommondir = (project: Project, when?: string) => {
   if (!lstatSync(dotGit, { throwIfNoEntry: false })?.isDirectory()) return;
   const words = commondirState(join(dotGit, "commondir"));
   if (words === undefined) return;
-  const restore = "Once nothing runs, `printf . > .git/commondir` (or removing the file) puts it right; inspect where it points before running any git command there.";
+  const restore = "Once nothing runs, `printf ./ > .git/commondir` (or removing the file) puts it right; inspect where it points before running any git command there.";
   const said = `.git/commondir changed while sandboxes ran: it ${words}, which points git at another repository's config and hooks.`;
   if (when === undefined) {
     throw new OperatorError(`.git/commondir ${words}, which points git at another repository's config and hooks, so nothing starts. ${restore}`);

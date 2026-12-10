@@ -41,7 +41,9 @@ test("a 502 then a 504 stop the run after the second ticket, as one failure", as
     attempt: async (t: { id: string }) => {
       started.push(t.id);
       const output = t.id === "1" ? "HTTP 502: Bad Gateway" : "HTTP 504: Gateway Timeout";
-      return { kind: "crashed" as const, error: Object.assign(new Error(line(t.id, output)), { name: "(FiberFailure) PromptError" }) };
+      // Both forms of the library's error: wrapped in a FiberFailure (to 0.15.0), and the tagged error itself (0.16.0 on).
+      const form = t.id === "1" ? { name: "(FiberFailure) PromptError" } : { name: "PromptError", _tag: "PromptError" };
+      return { kind: "crashed" as const, error: Object.assign(new Error(line(t.id, output)), form) };
     },
     land: async () => ({ kind: "merged" }),
     host: { check: async () => {}, failed: undefined },
