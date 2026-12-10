@@ -10,3 +10,13 @@ export function retryOnInterrupted(output: string): boolean {
   const first = lines.find((l) => l.trim() !== "");
   return first?.trim() === "interrupted";
 }
+
+/**
+ * True when the app's checker never started: its job did not connect before the app's own deadline (30 s, with no
+ * option to raise it). On a busy machine that is a starved process, not a layout defect, so the layout test skips,
+ * saying why (#1057); the release procedure runs `herdr-app check herdr-app` on its own.
+ */
+export function checkerNeverStarted(output: string): boolean {
+  // The app's own line, from its start: the words inside a mod's error or a printed spec are not it.
+  return /^herdr-app: isolated checker failed: .*checker job did not connect before its deadline/m.test(output);
+}

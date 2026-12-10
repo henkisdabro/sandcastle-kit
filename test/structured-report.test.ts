@@ -125,12 +125,9 @@ const passOf = (fake: Awaited<ReturnType<typeof open>>, agent: Agent, onRaw: (li
     logging: { type: "file", path: join(root, ".sandcastle", "logs", `pass-${Math.random().toString(36).slice(2, 8)}.log`), onAgentStreamEvent: (e) => e.type === "raw" && onRaw(e.line) },
   });
 
-const SCHEMA = JSON.stringify({ type: "object", required: ["status"], properties: { status: { type: "string" } } });
-
 /**
- * What a build would add to the kit's own provider, kept to the smallest form: `--json-schema` right after
- * the command's `--output-format stream-json`, and the `structured_output` of the pass's own `result` line kept in the provider
- * object (one per pass, as `claude()` makes one) - the library's parser drops that field.
+ * The kit's own provider, which already carries `--json-schema`, with the `structured_output` of the pass's own `result`
+ * line kept beside it (one per pass, as `claude()` makes one) - the library's parser drops that field.
  */
 const withReport = (agent: ReturnType<typeof implAgent>) => {
   const kept: { report?: unknown; lines: number } = { lines: 0 };
@@ -138,10 +135,6 @@ const withReport = (agent: ReturnType<typeof implAgent>) => {
     kept,
     agent: {
       ...agent,
-      buildPrintCommand(options: Parameters<typeof agent.buildPrintCommand>[0]) {
-        const printed = agent.buildPrintCommand(options);
-        return { ...printed, command: printed.command.replace(/ -p -$/, ` --json-schema '${SCHEMA}' -p -`) };
-      },
       parseStreamLine(l: string) {
         kept.lines++;
         if (l.includes('"structured_output"')) {
@@ -341,26 +334,16 @@ const codexAgent = async () => {
 const thread = line({ type: "thread.started", thread_id: "thr-1" });
 const message = (text: string) => line({ type: "item.completed", item: { id: "item_1", type: "agent_message", text } });
 const turn = line({ type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 7 } });
-const SCHEMA_FILE = "/etc/claude-code/report.schema.json";
-
-/** `--output-schema` after `--json`; the file is under the kit's read-only `container/` mount, which every sandbox has. */
-const withSchemaFile = (agent: Awaited<ReturnType<typeof codexAgent>>) => ({
-  ...agent,
-  buildPrintCommand(options: Parameters<typeof agent.buildPrintCommand>[0]) {
-    const printed = agent.buildPrintCommand(options);
-    return { ...printed, command: printed.command.replace(" --json ", ` --json --output-schema ${SCHEMA_FILE} `) };
-  },
-}) as Agent;
 
 test("codex with an output schema: the result is the JSON, which carries the signal only where the schema asks for it", async () => {
-  const agent = withSchemaFile(await codexAgent());
+  const agent = (await codexAgent()) as Agent;
   const json = JSON.stringify({ ...REPORT, signal: SIGNAL });
   const plain = JSON.stringify(REPORT);
 
   const withField = await open([{ steps: [thread, message(json), turn] }]);
   try {
     const r = await silent(() => passOf(withField, agent));
-    assert.match(withField.commands[0], /^codex exec --json --output-schema \/etc\/claude-code\/report\.schema\.json .*; rc=\$\?; .*; exit \$rc$/, "the kit's rate-limit readout still follows the command");
+    assert.match(withField.commands[0], /^codex exec --json .* '--output-schema' '\/etc\/claude-code\/report\.schema\.json'; rc=\$\?; .*; exit \$rc$/, "the schema flag ends the command, and the kit's rate-limit readout still follows it");
     assert.deepEqual(JSON.parse(r.stdout), { ...REPORT, signal: SIGNAL });
     assert.equal(r.completionSignal, SIGNAL, "a string field holding the signal keeps both the match and the grace window");
   } finally {
@@ -378,7 +361,7 @@ test("codex with an output schema: the result is the JSON, which carries the sig
 });
 
 test("codex: an earlier message with the signal arms the grace window, and a final JSON message after a long silence is cut off", async () => {
-  const agent = withSchemaFile(await codexAgent());
+  const agent = (await codexAgent()) as Agent;
   const fake = await open([{ steps: [thread, message(`Done.\n${SIGNAL}`), WINDOW_MS * 3, message(JSON.stringify(REPORT)), turn] }]);
   try {
     const r = await silent(() => passOf(fake, agent));
@@ -391,7 +374,7 @@ test("codex: an earlier message with the signal arms the grace window, and a fin
 });
 
 test("codex: a schema the API refuses is an agent failure (exit 1, the error event as the cause), not a report", async () => {
-  const agent = withSchemaFile(await codexAgent());
+  const agent = (await codexAgent()) as Agent;
   const refused = line({ type: "error", message: "invalid_json_schema: 'additionalProperties' is required to be supplied and to be false" });
   const fake = await open([{ steps: [thread, refused], exitCode: 1 }]);
   try {
@@ -402,7 +385,7 @@ test("codex: a schema the API refuses is an agent failure (exit 1, the error eve
 });
 
 test("a cross-review that throws after its pass is swallowed, finding and all; one returned as a value keeps it", async () => {
-  const agent = withSchemaFile(await codexAgent());
+  const agent = (await codexAgent()) as Agent;
   const finding = { ...REPORT, followups: ["a finding"] };
   const fake = await open([{ steps: [thread, message(JSON.stringify(finding)), turn] }]);
   try {

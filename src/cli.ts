@@ -165,7 +165,7 @@ import { blockerProblems, blockerResolver, blockerTicket, commentBlockLine, comm
 import { afterTurn, capLine, conflictedIn, confirm, DRAIN_CAP, type DrainEnd, type DrainTurn, drainStop, drainTurnOf, endOf, endOfDrainStop, followOnTurn, lateQueueLines, lateTickets, mustGateBase, noRerunCause, redBaseExit, rerunList, rerunStartLine, stillOpen, topUpSlots, turnRefusedCause, turnsEndLine } from "./autonomy.ts";
 import { burndown, namedTickets, openOnQueue } from "./burndown.ts";
 import { loadProject, type Project } from "./config.ts";
-import { livePid, pauseRun, recordedExitCode, resumeRun, startDetached, waitForRun } from "./detach.ts";
+import { livePid, pauseRun, recordedExitCode, resumeRun, startDetached, stopRun, waitForRun } from "./detach.ts";
 import { landTicket, sandboxOpener } from "./land.ts";
 import { assertBaseHasCommit, hooksThatRanClean, requireGreenBase } from "./gates.ts";
 import { assertGitConfigBaseline, assertGitUnchanged, disableHostGitHooks, gitFingerprint, holdAndReap, lockRun, pinHostGitConfig, recordGitConfigEnd, recordGitConfigStart, replaceRefsWarning, tookLines, worktreeRefusal, protectedForTicket, protectedWarning, pruneBackup } from "./guard.ts";
@@ -627,13 +627,13 @@ try {
     }
     case "stop": {
       // SIGINT, what Ctrl-C sends the run in its terminal: it ends its sandboxes and records how it ended.
-      const pid = livePid(root);
-      if (pid === undefined) {
-        console.log("No run is live.");
-        break;
+      const stopped = stopRun(root);
+      if (stopped.kind === "no run") console.log("No run is live.");
+      else if (stopped.kind === "stopped") console.log(`Stopping the run (pid ${stopped.pid}); \`sandcastle wait\` shows how it ended.`);
+      else {
+        console.error(`\`ps\` could not say what pid ${stopped.pid} is, so it was not signalled: the machine is most likely busy. Try \`sandcastle stop\` again.`);
+        process.exitCode = 1;
       }
-      process.kill(pid, "SIGINT");
-      console.log(`Stopping the run (pid ${pid}); \`sandcastle wait\` shows how it ended.`);
       break;
     }
     case "pause": {

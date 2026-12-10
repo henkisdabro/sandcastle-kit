@@ -146,18 +146,6 @@ const reportSchemaJson = () =>
 // `test/report-schema-codex.test.ts` holds the two together.
 const SANDBOX_REPORT_SCHEMA = "/etc/claude-code/report.schema.json";
 
-/**
- * The library's codex command with ` --output-schema <file>` appended (before the kit's readout suffix, which `codexAgent` adds
- * after it). Refuses a command that does not start with `codex exec `: a flag put on a command it does not belong to must
- * never run passes without the report.
- */
-export const withOutputSchema = (command: string): string => {
-  if (!command.startsWith("codex exec ")) {
-    throw new Error(`Sandcastle's codex command no longer has the shape the --output-schema flag needs (starts with "codex exec "): update withOutputSchema in src/agents.ts. Command: ${command}`);
-  }
-  return `${command} --output-schema ${SANDBOX_REPORT_SCHEMA}`;
-};
-
 /** The completion signal the library looks for by default, and the schema's only value for `signal`. */
 export const COMPLETION_SIGNAL = "<promise>COMPLETE</promise>";
 
@@ -649,7 +637,8 @@ export const reviewWithFallback = <T>(
 // which the raw stream carries into the pass's `.jsonl` sidecar like any other line, and `watchUsage` reads it
 // there. The exit code is codex's own; the library's parser drops the line as it does any it does not know.
 const codexAgent = (model: string, effort: Exclude<Effort, "max">) => {
-  const provider = codex(model, { effort, captureSessions: false });
+  // The report schema reaches `codex exec` through Sandcastle's own `extraArgs`, after its flags and before the kit's readout suffix.
+  const provider = codex(model, { effort, captureSessions: false, extraArgs: ["--output-schema", SANDBOX_REPORT_SCHEMA] });
   const capture = codexReportCapture();
   const agent = {
     ...provider,
@@ -657,8 +646,7 @@ const codexAgent = (model: string, effort: Exclude<Effort, "max">) => {
       const printed = provider.buildPrintCommand(options);
       // Each command is one iteration: the capture keeps the finished one's report and describes the last one's facts.
       capture.reset();
-      const command = withOutputSchema(printed.command);
-      return { ...printed, command: `${command}; rc=$?; ${CODEX_RATE_LIMITS_READOUT}; exit $rc` };
+      return { ...printed, command: `${printed.command}; rc=$?; ${CODEX_RATE_LIMITS_READOUT}; exit $rc` };
     },
     parseStreamLine(line: string) {
       const events = provider.parseStreamLine(line);

@@ -2,7 +2,8 @@
 // Under a full suite's load a `ps` can fail on its own (a fork refused, say); read as "no such process",
 // one failed probe drew a live run as ended and its frame lost PLAN (the status-usage flake). A stub `ps`
 // ahead on PATH fails for the run's pid, once or every time, and delegates everything else to the real one.
-// A pid that is really gone still reads as ended at once. No Docker, no network.
+// A pid that is really gone still reads as ended at once. The kit's own probe (live-runs.ts `commandOf`), which decides
+// run locks and pool slots, follows the same rule. No Docker, no network.
 //
 //   pnpm test:file test/status-live-probe.test.ts
 
@@ -12,6 +13,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { liveness } from "../mod/hooks/run-live.ts";
+import { commandOf, identifiedCommandOf } from "../src/live-runs.ts";
 import { kitLikeProcess } from "./kit-process.ts";
 import { plain, spawnStatus } from "./status-run.ts";
 
@@ -120,4 +123,36 @@ test("a pid that is really gone still reads as ended, without PLAN", () => {
   record(pid);
   const { out } = frame(pid, 0);
   assert.ok(!hasPlan(out), `a gone run kept PLAN:\n${out}`);
+});
+
+/** What the kit's own probe says of a run record naming `pid`, with `ps` failing `fails` times for it; and how many probes failed. */
+const probed = (pid: number, fails: number) => {
+  rmSync(COUNT, { force: true });
+  const before = { ...process.env };
+  Object.assign(process.env, { PATH: `${FAKE}:${process.env.PATH}`, PS_FAIL_PID: String(pid), PS_FAILS: String(fails), PS_COUNT: COUNT });
+  try {
+    return { state: liveness({ record: { pid } }, commandOf).state, command: commandOf(pid), identified: liveness({ record: { pid } }, identifiedCommandOf).state };
+  } finally {
+    for (const key of ["PATH", "PS_FAIL_PID", "PS_FAILS", "PS_COUNT"]) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+  }
+};
+
+test("the kit's own probe reads a live run as live when ps fails once or never answers, so its lock and slots are not taken", () => {
+  assert.equal(probed(live.pid, 1).state, "live", "one failed ps read a live run as dead");
+  assert.equal(probed(live.pid, 1000).state, "live", "a ps that never answers read a live run as dead");
+});
+
+test("the probe a signal waits on names the run only when ps answered: once failed it still does, never answered it does not", () => {
+  assert.equal(probed(live.pid, 1).identified, "live");
+  assert.equal(probed(live.pid, 1000).identified, "dead", "a pid ps never named would be signalled as the run");
+});
+
+test("the kit's own probe still tells another process from the run when ps answers, and reads a gone pid as dead at once", () => {
+  const { state, command } = probed(process.pid, 0);
+  assert.equal(state, "dead", `this test's own process read as a run: ${command}`);
+  const gone = Number(spawnSync("sh", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim());
+  assert.deepEqual(probed(gone, 1000), { state: "dead", command: undefined, identified: "dead" });
 });

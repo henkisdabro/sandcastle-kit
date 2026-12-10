@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { RUN_COMMAND } from "../mod/hooks/run-live.ts";
 
 // `||`, not `??`: an empty XDG_CACHE_HOME is unset (the XDG rule, and the mod's shell reads it so).
 export const KIT_CACHE = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "sandcastle-kit");
@@ -25,21 +26,54 @@ export const AWAIT_REPORT_DAYS = 7;
 // Left by `sandcastle herdr configure` while the plugin is linked, and read by the status view to know that a Ctrl-click on a ticket will open its card.
 export const PLUGIN_MARKER = join(KIT_CACHE, "herdr-plugin-linked");
 
+/** Whether a process with this pid exists (EPERM: it does, another user's). */
+const pidExists = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/** `ps` could not answer for a pid that exists: not the same as no process. */
+const UNANSWERED = Symbol("ps could not answer");
+
+/** The command line `ps` gives for the pid, undefined when there is no such process, UNANSWERED when `ps` failed twice for one that exists. */
+const asked = (pid: number): string | undefined | typeof UNANSWERED => {
+  if (!pidExists(pid)) return undefined;
+  for (let tries = 0; tries < 2; tries++) {
+    const ps = spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    if (ps.status === 0) return ps.stdout.trim() || undefined;
+  }
+  // `ps` also fails for a pid that ended since the signal: only one that is still there is unanswered.
+  return pidExists(pid) ? UNANSWERED : undefined;
+};
+
 /**
  * The process check `liveness` is given: the command line of the process with this pid, or
  * undefined when there is none. A signal of 0 says whether the process exists without waking
  * it (EPERM: it exists, another user's); `ps` then says what it is, so a pid that came round
  * as some other process is told from the run. `-p` and `-o command=` are what BSD `ps` (macOS)
  * and procps-ng share, the flags the mod and the status view use too.
+ *
+ * Under load a `ps` can fail on its own (a fork refused). It is asked twice, and a pid that still
+ * exists after both failed reads as the kit's (`RUN_COMMAND`): read as ended, a live run was
+ * reported as killed, `wait` returned and `stop` found nothing while it was still going, where one
+ * read as live only shows as live until its pid is gone (#1018).
  */
 export const commandOf = (pid: number): string | undefined => {
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EPERM") return undefined;
-  }
-  const ps = spawnSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return ps.status === 0 ? ps.stdout.trim() || undefined : undefined;
+  const command = asked(pid);
+  return command === UNANSWERED ? RUN_COMMAND : command;
+};
+
+/**
+ * As `commandOf`, but undefined for a pid `ps` could not answer for: the check before a signal is
+ * sent (`sandcastle stop`), which must know the process is the kit's, not assume it.
+ */
+export const identifiedCommandOf = (pid: number): string | undefined => {
+  const command = asked(pid);
+  return command === UNANSWERED ? undefined : command;
 };
 
 /** The root with symlinks resolved (macOS: `/tmp` is `/private/tmp`), or as given when it cannot be. */

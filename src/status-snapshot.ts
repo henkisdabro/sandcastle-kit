@@ -320,9 +320,8 @@ const pidExists = (pid: number) => {
 /**
  * The command line of a running process (live-runs.ts `commandOf`, without blocking), undefined when there is
  * none, or UNANSWERED when `ps` failed twice for a pid that still exists. Under load a `ps` can fail on its own (a
- * fork refused): read as "no such process", one failed probe drew a live run as ended. A display errs towards
- * live; the run-command check still applies whenever `ps` answers. live-runs.ts keeps its own, stricter rule: it
- * decides locks and pool shares, where a dead run read as live would hold work back.
+ * fork refused): read as "no such process", one failed probe drew a live run as ended. It errs towards live, as
+ * live-runs.ts `commandOf` does for locks and pool shares; the run-command check still applies whenever `ps` answers.
  */
 const commandOf = async (pid: number, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string | undefined | typeof UNANSWERED> => {
   if (!pidExists(pid)) return undefined;

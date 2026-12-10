@@ -14,8 +14,8 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { after, test } from "node:test";
-import { retryOnInterrupted } from "./herdr-app-retry.ts";
+import { after, test, type TestContext } from "node:test";
+import { checkerNeverStarted, retryOnInterrupted } from "./herdr-app-retry.ts";
 import { buildFixture, type FixtureKind } from "./status-fixture.ts";
 import { spawnStatus, viewEnv } from "./status-run.ts";
 
@@ -64,6 +64,19 @@ const LONG: Segment[] = [
 /** Every row of every lane with the long values after its own. */
 const longer = (doc: Doc): Doc => ({ ...doc, frame: { ...doc.frame, lanes: doc.frame.lanes.map((l) => ({ ...l, rows: l.rows.map((r) => (r.length ? [...r, ...LONG] : r)) })) } });
 
+/** The app's checker never started (`checkerNeverStarted`): nothing was laid out, so nothing can be said of the layout. */
+class CheckerNeverStarted extends Error {}
+
+/** Runs a layout test's body; a checker that never started skips the test with the app's own words, any other failure fails it. */
+const orSkip = (t: TestContext, body: () => void) => {
+  try {
+    body();
+  } catch (error) {
+    if (!(error instanceof CheckerNeverStarted)) throw error;
+    t.skip(`the Herdr app's checker never started, most likely because the machine is busy: ${error.message}`);
+  }
+};
+
 /** The mod, drawing `doc` at `width` px from its first render: a copy whose first reading is the given one. */
 const spec = (doc: Doc, width: number): string => {
   const dir = mkdtempSync(join(TMP, "mod-"));
@@ -82,6 +95,7 @@ const spec = (doc: Doc, width: number): string => {
   // The app stops a render that runs past about 50 ms of wall-clock time, which a full suite's load can cause:
   // run it once more for that error only. A spawn the timeout killed has no status and is not run again.
   if (r.status !== null && r.status !== 0 && retryOnInterrupted(`${r.stdout}\n${r.stderr}`)) r = check();
+  if (r.status !== 0 && checkerNeverStarted(`${r.stdout}\n${r.stderr}`)) throw new CheckerNeverStarted(r.stderr.trim().split("\n")[0]);
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   return r.stdout;
 };
@@ -114,7 +128,7 @@ const cases: [string, number][] = [
 ];
 
 for (const kind of ["live", "ended"] as const) {
-  test(`${kind} run: every lane's row grows with its wrapped value and cuts an unbreakable piece inside its card, narrow, half and wide`, { skip }, () => {
+  test(`${kind} run: every lane's row grows with its wrapped value and cuts an unbreakable piece inside its card, narrow, half and wide`, { skip }, (t) => orSkip(t, () => {
     const doc = longer(reading(kind));
     for (const [name, width] of cases) {
       const root = tree(spec(doc, width));
@@ -164,7 +178,7 @@ for (const kind of ["live", "ended"] as const) {
       assert.equal(pads.size, 1, `${name}: one padding for every card`);
       assert.equal(gaps.size, 1, `${name}: one row gap in every card`);
     }
-  });
+  }));
 }
 
 // PLAN's frame rows are the terminal's grid: the provider with its 5-hour window, then its week window and the
@@ -177,7 +191,7 @@ const weekOnly = (root: string) => {
   for (const u of record.usage) delete u.windows.fiveHour;
   writeFileSync(file, JSON.stringify(record));
 };
-test("PLAN: one keyed row per provider, its windows and age on it, and no card wider than a card", { skip }, () => {
+test("PLAN: one keyed row per provider, its windows and age on it, and no card wider than a card", { skip }, (t) => orSkip(t, () => {
   for (const [label, doc] of [["both windows", reading("live")], ["week only", reading("live", weekOnly)]] as const) {
     const plan = doc.frame.lanes.find((l) => l.name === "PLAN");
     assert.ok(plan, `${label}: the reading has a PLAN lane`);
@@ -200,7 +214,7 @@ test("PLAN: one keyed row per provider, its windows and age on it, and no card w
       }
     }
   }
-});
+}));
 
 // Fails here, not as a skipped test, when a mod folder cannot be built: the copy reads the kit's own files.
 test("the layout check's copy of the mod reads the kit's files", () => {

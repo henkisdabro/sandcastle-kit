@@ -77,7 +77,8 @@ At release:
 3. On a Mac with the Herdr app installed (`brew install --cask herdr-app`), `herdr-app check
    herdr-app` passes: no CI job runs it yet, and the mod in `herdr-app/` reads
    `sandcastle status --json --frame`, so a change to that document can break it unseen.
-   `test/herdr-app-layout.test.ts` (part of `pnpm test`, skipped where there is no `herdr-app`) checks
+   `test/herdr-app-layout.test.ts` (part of `pnpm test`, skipped where there is no `herdr-app`, and
+   where its checker never starts on a busy machine, which the skip's reason says) checks
    the lane cards there too, at a narrow, a half and a wide pane with long values: run `pnpm test` on
    that Mac.
 4. Pull requests and pushes test on Linux only, so macOS must pass on the very commit that is
