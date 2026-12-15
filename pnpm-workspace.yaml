@@ -1,5 +1,3 @@
-allowBuilds:
-  esbuild: true
 # Sandcastle's worktree create reuses the worktree the kit adds under the host-git mutex and then runs
 # a host `git fetch origin <branch>` plus a fast-forward outside it, with a 30 s limit: an origin that
 # does not answer fails every open. The patch skips that refresh. Remove it once upstream has an option
