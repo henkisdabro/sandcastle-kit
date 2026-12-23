@@ -143,13 +143,3 @@ test("a review that fails any other way is still run again on the implementer's 
   assert.equal(models.length, 2);
   assert.notEqual(models[0], models[1]);
 });
-
-test("the patched Sandcastle gives a prompt's shell expression room for every retry wait", () => {
-  const dist = readFileSync(join(KIT, "node_modules", "@ai-hero", "sandcastle", "dist", "index.js"), "utf8");
-  const cap = dist.match(/PROMPT_EXPANSION_TIMEOUT_MS = (\d+(?:e\d+)?);/);
-  assert.ok(cap, "Sandcastle's prompt expansion limit was not found in its dist; read it again and update the test");
-  const waits = readFileSync(join(KIT, "container", "gh-retry.sh"), "utf8").match(/^RETRY_WAITS="([\d ]+)"/m)![1]!;
-  const waited = waits.split(" ").reduce((sum, s) => sum + Number(s) * 1000, 0);
-  // Half the limit left for the three gh calls themselves; unpatched (30 s) this fails, as the waits alone are 60 s.
-  assert.ok(Number(cap[1]) >= 2 * waited, `the limit is ${cap[1]} ms for ${waited} ms of waits: the pnpm patch for #782 is not applied (run pnpm install, and re-make the patch on an upgrade)`);
-});

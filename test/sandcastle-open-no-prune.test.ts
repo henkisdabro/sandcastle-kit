@@ -19,7 +19,7 @@ const openPath = (): string => {
     const text = readFileSync(join(dist, file), "utf8");
     const start = text.indexOf("var setUpWorktreeSandbox = (");
     if (start === -1) continue;
-    assert.match(text, /var createSandbox = async \(options\) =>[\s\S]*?setUpWorktreeSandbox\(/, `${file}: createSandbox no longer opens with setUpWorktreeSandbox; read it again and update the test`);
+    assert.match(text, /var createWorktreeSandbox = async \(options\) =>[\s\S]*?setUpWorktreeSandbox\([\s\S]*?var createSandbox = async \(options\) => isHeadOptions\(options\) \? createHeadSandbox\(options\) : createWorktreeSandbox\(options\)/, `${file}: createSandbox no longer opens with setUpWorktreeSandbox; read it again and update the test`);
     const end = text.indexOf("yield* create(", start);
     assert.ok(end > start, `${file}: setUpWorktreeSandbox no longer calls create where this test looks; read it again and update the test`);
     return text.slice(start, end);

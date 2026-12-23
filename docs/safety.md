@@ -97,7 +97,7 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   It is not a guarantee: a rewrite of `.git/config` on your machine by rename may detach the mount
   in a running container, so the fingerprint below stays the guard.
   Sandcastle's own git on your machine also runs with the repository's filters, drivers, hooks and
-  remote helpers turned off; the kit's pins below hold beside it.
+  remote helpers turned off, and starts no maintenance; the kit's pins below hold beside it.
 - 📌 **Command-running config pinned.** For the run's own git calls, `core.fsmonitor`, commit
   signing and replace refs (`refs/replace/`, which a sandbox can write to make your git read one
   commit as another) are off, and every filter, merge or diff driver, pager, editor and signing program

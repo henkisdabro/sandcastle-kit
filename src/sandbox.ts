@@ -39,7 +39,7 @@ export const sandcastleVersion = (kit = KIT): string => {
  * What is wrong with the installed `@ai-hero/sandcastle` for this kit, one line each (none: it is the pinned version,
  * patched). `pnpm install` applies the kit's patch (`patchedDependencies`); `npm install`, or a `git pull` with no
  * install after it, leaves a dependency that runs unpatched - a host fetch from origin on every open (#711), Sandcastle's
- * own worktree prune outside the host-git mutex, every key of `.sandcastle/.env` in every sandbox (#996), a 30 s limit on a prompt's shell expression (#782) - with nothing
+ * own worktree prune outside the host-git mutex, every key of `.sandcastle/.env` in every sandbox (#996) - with nothing
  * failing until a run does. Each `dist/*.js` is read, since chunk names change with every release; text it cannot find
  * is a problem named, never a crash.
  */
@@ -80,8 +80,6 @@ export const sandcastlePatchProblems = (kit = KIT): string[] => {
   // each sandbox an allowlist (`sandboxEnvFor`), which a gate-only one would otherwise get past.
   const start = slice("var startSandboxOnWorktree = (", "startProviderSandbox(");
   if (start === undefined || /resolveEnv\s*\(/.test(start)) problems.push("the kit's patch is not applied: every sandbox gets every key of .sandcastle/.env (#996)");
-  const limit = texts.map((t) => /PROMPT_EXPANSION_TIMEOUT_MS = (\d+(?:e\d+)?);/.exec(t)?.[1]).find(Boolean);
-  if (!(Number(limit) >= 120_000)) problems.push("the kit's patch is not applied: a prompt's shell expression has 30 s, too short for gh-retry.sh (#782)");
   return problems;
 };
 
@@ -223,10 +221,12 @@ export const ownCommitList = (base: string, branch: string, cwd?: string): strin
 const WORKTREES = ".sandcastle/worktrees/";
 
 /**
- * Stops the sandboxes a killed run of this project left working. A run killed
- * outright (SIGKILL, a closed terminal) cannot close its containers, and their
- * agents went on spending the plan's allowance on work nobody would gate or
- * land. Call only while holding the project's run lock: then no live run owns
+ * Stops the sandboxes a killed run of this project left working. Sandcastle
+ * (0.20.0 on) starts a watcher process beside each container that removes it
+ * once the run is gone, even by SIGKILL; a kill that takes the watcher too (a
+ * service's whole process group), or a Docker that does not answer it, still
+ * leaves a container whose agent spends the plan's allowance on work nobody
+ * would gate or land. Call only while holding the project's run lock: then no live run owns
  * a container that mounts a worktree under the project's `.sandcastle/worktrees/` - a ticket's, or the base
  * gates' and a landing's, which a failed open leaves running too. Another project's is never touched.
  */
@@ -598,6 +598,29 @@ export const removeScratchWorktrees = (
 };
 
 /**
+ * Removes the `.closing-<uuid>` directories under `.sandcastle/worktrees/`. Sandcastle (0.20.0 on) moves a worktree it
+ * closes, and git's record of it, aside under that name and then deletes them, so a delete that fails or is cut short (a
+ * Ctrl-C at a run's end) leaves one that git no longer lists. The library's own sweep is in the prune the kit's patch
+ * switches off (#711). The run lock is held, so no close is under way. `rmSync` removes a link as a link.
+ */
+const removeClosingLeftovers = (project: Project): { removed: string[]; left: CleanResult["left"] } => {
+  const removed: string[] = [];
+  const left: CleanResult["left"] = [];
+  const dir = join(project.root, WORKTREES);
+  for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+    if (!/^\.closing-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(name)) continue;
+    const path = join(dir, name);
+    try {
+      rmSync(path, { recursive: true, force: true });
+      removed.push(path);
+    } catch (error) {
+      left.push({ path, reason: errorLine(error) });
+    }
+  }
+  return { removed, left };
+};
+
+/**
  * `sandcastle clean`: removes the worktrees under `.sandcastle/worktrees/` and deletes the agent
  * branches that are finished (and, with `all`, the unmerged ones too). Call only while holding
  * the project's run lock, and keep holding it until this returns: a run started meanwhile would
@@ -634,6 +657,9 @@ export const cleanProject = (project: Project, all: boolean, refuse?: (worktree:
     }
     worktrees.push(path);
   }
+  const closing = removeClosingLeftovers(project);
+  worktrees.push(...closing.removed);
+  left.push(...closing.left);
   sh("git", ["worktree", "prune"], cwd);
   const base = project.baseBranch;
   const kept: CleanResult["kept"] = [];
@@ -1528,6 +1554,12 @@ export const assertSetup = async <S extends { exec(command: string): Promise<{ s
   throw error;
 };
 
+/**
+ * Sandcastle's limits the kit sets. A prompt's shell expression has 30 s in the library, less than the waits
+ * `gh-retry.sh` makes to ride out a GitHub 5xx (#782).
+ */
+export const TIMEOUTS = { promptExpansionMs: 120_000 };
+
 // `leanPlan` is the path of a JSON plan from lean.ts; the hook applies it to
 // each fresh worktree before the agent sees it. A numeric `project.cpus` caps each container: a
 // run, `sandcastle gates` and `sandcastle land` set it from `sandboxCpus` (per kind of sandbox)
@@ -1535,6 +1567,7 @@ export const assertSetup = async <S extends { exec(command: string): Promise<{ s
 // memory limit, set at the open beside `cpus`, so `setup` runs under it.
 export const sandboxConfig = (project: Project, image: string, leanPlan: string, kind: SandboxKind) => ({
   sandbox: docker(dockerOptions(project, image, kind)),
+  timeouts: TIMEOUTS,
   hooks: {
     host: {
       onWorktreeReady: [{ command: `"${KIT}/bin/sandcastle" lean-apply "${leanPlan}"` }],
