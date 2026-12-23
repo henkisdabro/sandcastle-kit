@@ -101,6 +101,9 @@ test("a credential helper, an allowed protocol, a proxy or a trusted CA set betw
     ["http.sslCAInfo", "/somewhere/ca.pem"],
     ["http.https://example.invalid/.sslCAInfo", "/somewhere/ca.pem"],
     ["http.https://example.invalid/.sslCAPath", "/somewhere/certs"],
+    ["http.cookieFile", "/somewhere/cookies"],
+    ["http.saveCookies", "true"],
+    ["http.https://example.invalid/.cookieFile", "/somewhere/cookies"],
     ["core.gitProxy", "touch owned"],
   ]);
 });

@@ -127,6 +127,7 @@ test("each program-running key a person's later git command reads is recorded an
     ["interactive.diffFilter", "touch owned"],
     ["gpg.ssh.defaultKeyCommand", "touch owned"],
     ["core.alternateRefsCommand", "touch owned"],
+    ["gc.recentObjectsHook", "touch owned"],
     ["lfs.customtransfer.x.path", "touch owned"],
     ["lfs.url", "https://example.invalid/lfs"],
   ];
@@ -152,7 +153,7 @@ test("a record with no version is taken again once, with a line and no refusal, 
   assert.equal(lines.length, 1);
   assert.match(lines[0], /taken again from the present state, once/);
   const record = JSON.parse(readFileSync(baselinePath(project.root), "utf8"));
-  assert.equal(record.version, 3);
+  assert.equal(record.version, 4);
   assert.ok(record.entries.some((e: string) => e.startsWith("alias.st\n")));
   recordGitConfigEnd(project);
   // From here the record is current: the line is not printed again, and a change is refused.
@@ -188,6 +189,10 @@ test("an older version's record after a run that did not end cleanly is compared
   const said = refusal(project);
   assert.match(said, /core\.fsmonitor added/);
   assert.match(said, /written by an earlier kit version/);
+  // A key only today's list holds, which hardly anyone sets in a repository, is named too, not taken in silence.
+  git("config", "--unset", "core.fsmonitor");
+  git("config", "gc.recentObjectsHook", "touch owned");
+  assert.match(refusal(project), /gc\.recentobjectshook added/i);
 });
 
 test("a detached start shows the line of an older record taken again on its own terminal, as the child's log does", async () => {

@@ -1,9 +1,10 @@
-// Removing the scratch worktrees (`removeScratchWorktrees`, src/sandbox.ts) ran git for each with no catch, so the first
-// `git worktree remove` or `git branch -D` that failed (a stale `index.lock`, a busy directory) ended the loop: the
+// Removing the scratch worktrees (`removeScratchWorktrees`, src/sandbox.ts) had no catch, so the first removal of a
+// worktree or `git branch -D` that failed ended the loop: the
 // worktrees still to come were never tried, a run's exit (`removeOwnScratchOnExit`, src/guard.ts) swallowed the error
-// and printed nothing, and `sandcastle clean` stopped part-way. Now each failure is left with git's reason and the
+// and printed nothing, and `sandcastle clean` stopped part-way. Now each failure is left with its reason and the
 // loop goes on, and the exit names what it left, with `sandcastle clean` - also when its `.git` check throws.
-// A temp repo with a fake `git` ahead on PATH that fails one removal, and a fake `docker` that lists no container.
+// A temp repo where one worktree cannot be removed, a fake `git` ahead on PATH that fails one `branch -D`, and a fake `docker`
+// that lists no container.
 //
 //   pnpm test:file test/scratch-removal-failure.test.ts
 
@@ -21,14 +22,12 @@ const TMP = realpathSync(mkdtempSync(join(tmpdir(), "sandcastle-scratch-fail-"))
 const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
 const git = (cwd: string, ...args: string[]) => execFileSync(REAL_GIT, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-// A git that fails `worktree remove` of any path ending in `sandcastle-a` or `ticket-a`, as a stale lock would, and passes the rest on.
 const BIN = join(TMP, "bin");
 mkdirSync(BIN, { recursive: true });
 writeFileSync(
   join(BIN, "git"),
   `#!/bin/sh
 case "$*" in
-  "worktree remove --force "*/sandcastle-a|"worktree remove --force "*/ticket-a) echo "fatal: cannot remove: index.lock exists" >&2; exit 128 ;;
   "branch -D $FAIL_BRANCH") echo "error: cannot lock ref 'refs/heads/$FAIL_BRANCH'" >&2; exit 1 ;;
 esac
 exec ${JSON.stringify(REAL_GIT)} "$@"
@@ -42,6 +41,9 @@ mkdirSync(join(TMP, "config/sandcastle-kit"), { recursive: true });
 writeFileSync(join(TMP, "config/sandcastle-kit/.env"), "CLAUDE_CODE_OAUTH_TOKEN=made-up\nGH_TOKEN=github_pat_made-up\n");
 process.env.XDG_CONFIG_HOME = join(TMP, "config");
 process.env.XDG_CACHE_HOME = join(TMP, "cache");
+
+/** Makes the removal of a worktree fail: its `.git` file leads elsewhere, so git's record is not known to be its own. */
+const unremovable = (root: string, name: string) => writeFileSync(join(root, ".sandcastle/worktrees", name, ".git"), `gitdir: ${join(TMP, "elsewhere")}\n`);
 
 let n = 0;
 /** A temp repo with two scratch worktrees, `sandcastle-a` (whose removal fails) and `sandcastle-b`, each on its `sandcastle/*` branch. */
@@ -58,6 +60,7 @@ const repo = () => {
   git(root, "commit", "-q", "-m", "start");
   writeFileSync(join(root, ".sandcastle/config.ts"), `export default { name: "fixture", setup: [], gates: [{ name: "test", command: "true" }] };\n`);
   for (const name of ["a", "b"]) git(root, "worktree", "add", "-q", "-b", `sandcastle/${name}`, join(root, `.sandcastle/worktrees/sandcastle-${name}`));
+  unremovable(root, "sandcastle-a");
   return root;
 };
 const scratchBranches = (root: string) => git(root, "branch", "--format=%(refname:short)", "--list", "sandcastle/*").split("\n").filter(Boolean);
@@ -75,7 +78,7 @@ const stderrOf = (fn: () => void): string => {
   return said.join("\n");
 };
 
-test("one scratch worktree that git fails to remove is left with git's reason, and the next is still removed with its branch", async () => {
+test("one scratch worktree that cannot be removed is left with the reason, and the next is still removed with its branch", async () => {
   const root = repo();
   const project = await loadProject(root);
   const result = removeScratchWorktrees(project);
@@ -86,7 +89,7 @@ test("one scratch worktree that git fails to remove is left with git's reason, a
   assert.equal(result.left.length, 1);
   assert.equal(result.left[0].path, a);
   assert.equal(result.left[0].branch, "sandcastle/a");
-  assert.match(result.left[0].reason, /index\.lock exists/);
+  assert.match(result.left[0].reason, /do not name each other/);
   assert.ok(!existsSync(b));
   assert.deepEqual(scratchBranches(root), ["sandcastle/a"]);
 });
@@ -99,20 +102,21 @@ test("`sandcastle clean` goes on past a scratch worktree git fails to remove, an
   const result = cleanProject(project, false);
   assert.deepEqual(result.worktrees, [b]);
   assert.deepEqual(result.left.map((l) => [l.path, l.branch]), [[a, "sandcastle/a"]]);
-  assert.match(result.left[0].reason, /index\.lock exists/);
+  assert.match(result.left[0].reason, /do not name each other/);
   assert.deepEqual(scratchBranches(root), ["sandcastle/a"]);
 });
 
 test("`sandcastle clean` goes on past a ticket worktree git fails to remove, and reports it as left with its branch kept", async () => {
   const root = repo();
   for (const name of ["a", "b"]) git(root, "worktree", "add", "-q", "-b", `agent/${name}`, join(root, `.sandcastle/worktrees/ticket-${name}`));
+  unremovable(root, "ticket-a");
   const project = await loadProject(root);
   const a = join(root, ".sandcastle/worktrees/ticket-a");
   const b = join(root, ".sandcastle/worktrees/ticket-b");
   const result = cleanProject(project, true);
   assert.ok(result.worktrees.includes(b) && !existsSync(b));
   assert.deepEqual(
-    result.left.filter((l) => l.path === a).map((l) => [l.branch, /index\.lock exists/.test(l.reason)]),
+    result.left.filter((l) => l.path === a).map((l) => [l.branch, /do not name each other/.test(l.reason)]),
     [["agent/a", true]],
   );
   assert.deepEqual(git(root, "branch", "--format=%(refname:short)", "--list", "agent/*"), "agent/a");

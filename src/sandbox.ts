@@ -19,6 +19,7 @@ import { parseOomCounts, type OomCounts } from "./peaks.ts";
 import { withLock } from "./pool.ts";
 import { hideFromGates, KIT_CREDENTIALS, unlockWorktree, withholdFromGates } from "./worktree-lock.ts";
 import { resolveVersions, type Versions } from "./versions.ts";
+import { CLOSING_NAME, pruneWorktreeRecords, removeWorktree } from "./worktree-removal.ts";
 
 export const KIT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -548,7 +549,7 @@ export const ownScratchWorktrees = (): ReadonlySet<string> => openedScratch;
  * Removes the scratch worktrees under `.sandcastle/worktrees/sandcastle-*` and their `sandcastle/*` branches. They hold
  * no work and no run resumes them. Never an `agent-issue-*` worktree or an `agent/*` branch. For each worktree: its
  * container is removed, `refuse` (guard.ts, `worktreeRefusal`) is asked - one it names is left as it stands, with the
- * reason - then it is unlocked, `git worktree remove --force` and `git branch -D` run, and the branch's fork forgotten.
+ * reason - then it is unlocked, `removeWorktree` and `git branch -D` run, and the branch's fork forgotten.
  * A worktree removed whose branch git would not delete is in `removed`, and its branch in `branchesLeft`, not `left`.
  * `only` limits it to those paths (a run's own, `ownScratchWorktrees`). Call with the project's run lock held, and
  * inside the host git mutex when a run's other host git is live.
@@ -571,12 +572,12 @@ export const removeScratchWorktrees = (
       left.push({ path, ...(branch ? { branch } : {}), reason });
       continue;
     }
-    // `worktree remove` refuses a locked worktree (a killed run left its lock behind).
+    // `removeWorktree` refuses a locked worktree (a killed run left its lock behind).
     unlockWorktree(path, project.root);
     // One failure (a stale `index.lock`, a busy directory) is left with git's reason, and the loop goes on: a throw
     // here once left every later worktree behind, and a run's exit said nothing of any of them.
     try {
-      sh("git", ["worktree", "remove", "--force", path], project.root);
+      removeWorktree(project.root, path);
     } catch (error) {
       left.push({ path, ...(branch ? { branch } : {}), reason: errorLine(error) });
       continue;
@@ -598,8 +599,8 @@ export const removeScratchWorktrees = (
 };
 
 /**
- * Removes the `.closing-<uuid>` directories under `.sandcastle/worktrees/`. Sandcastle (0.20.0 on) moves a worktree it
- * closes, and git's record of it, aside under that name and then deletes them, so a delete that fails or is cut short (a
+ * Removes the `.closing-<uuid>` directories under `.sandcastle/worktrees/`. Sandcastle (0.20.0 on) and the kit
+ * (src/worktree-removal.ts) move a worktree and git's record of it aside under that name and then delete them, so a delete that fails or is cut short (a
  * Ctrl-C at a run's end) leaves one that git no longer lists. The library's own sweep is in the prune the kit's patch
  * switches off (#711). The run lock is held, so no close is under way. `rmSync` removes a link as a link.
  */
@@ -608,7 +609,7 @@ const removeClosingLeftovers = (project: Project): { removed: string[]; left: Cl
   const left: CleanResult["left"] = [];
   const dir = join(project.root, WORKTREES);
   for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-    if (!/^\.closing-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(name)) continue;
+    if (!CLOSING_NAME.test(name)) continue;
     const path = join(dir, name);
     try {
       rmSync(path, { recursive: true, force: true });
@@ -650,7 +651,7 @@ export const cleanProject = (project: Project, all: boolean, refuse?: (worktree:
     unlockWorktree(path, cwd);
     // As for scratch worktrees above: one git failure is left with its reason (its branch kept), not the end of clean.
     try {
-      sh("git", ["worktree", "remove", "--force", path], cwd);
+      removeWorktree(cwd, path);
     } catch (error) {
       left.push({ path, ...(branch ? { branch } : {}), reason: errorLine(error) });
       continue;
@@ -660,7 +661,7 @@ export const cleanProject = (project: Project, all: boolean, refuse?: (worktree:
   const closing = removeClosingLeftovers(project);
   worktrees.push(...closing.removed);
   left.push(...closing.left);
-  sh("git", ["worktree", "prune"], cwd);
+  pruneWorktreeRecords(cwd);
   const base = project.baseBranch;
   const kept: CleanResult["kept"] = [];
   // Git refuses to delete a branch a worktree has checked out, and the worktree is not to be touched.

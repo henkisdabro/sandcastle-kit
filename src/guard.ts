@@ -10,7 +10,9 @@ import type { Project } from "./config.ts";
 import { releaseLock, takeLock } from "./pool.ts";
 import { DockerAnswerError, ownScratchWorktrees, reapOrphans, recordFork, recordScratchWorktree, removeSandboxContainer, removeScratchWorktrees, sh, stopSandboxContainer } from "./sandbox.ts";
 import { containerStartTimeout, OperatorError } from "./errors.ts";
-import { unlockWorktree } from "./worktree-lock.ts";
+import { shq } from "./generated.ts";
+import { lockWorktree, unlockWorktree } from "./worktree-lock.ts";
+import { pruneWorktreeRecords, removeWorktree } from "./worktree-removal.ts";
 import { expandTouches, parseTouches } from "./touches.ts";
 import { pinnedHooksPath, REWRITE_NOTE, rewrittenHooksPath, trackedHooksPath as trackedHooksDir } from "./hooks-path.ts";
 import { hostKey, matchRules, type PathRule } from "./host-path.ts";
@@ -28,9 +30,11 @@ import { ALLOW, guardFault, readerFailed, type ReasonCode, refuses, type Verdict
 // One more `GIT_CONFIG_*` pair for this process and every git it starts. Not added twice: each
 // turn of an autonomy run calls this again, and the first value stays - a later turn reads a
 // config that sandboxes have had their hands on.
-const hostGitConfig = (key: string, value: string) => {
+const hostGitConfig = (key: string, value: string, force = false) => {
   const n = Number(process.env.GIT_CONFIG_COUNT ?? 0);
-  for (let i = 0; i < n; i++) if (process.env[`GIT_CONFIG_KEY_${i}`]?.toLowerCase() === key.toLowerCase()) return;
+  const held = Array.from({ length: n }, (_, i) => i).filter((i) => process.env[`GIT_CONFIG_KEY_${i}`]?.toLowerCase() === key.toLowerCase());
+  if (force) for (const i of held) process.env[`GIT_CONFIG_VALUE_${i}`] = value;
+  if (held.length) return;
   process.env[`GIT_CONFIG_KEY_${n}`] = key;
   process.env[`GIT_CONFIG_VALUE_${n}`] = value;
   process.env.GIT_CONFIG_COUNT = String(n + 1);
@@ -65,8 +69,9 @@ export const disableHostGitHooks = () => {
 // they could run in the shared `.git` beside the sandboxes. `gc.auto=0` stays for an auto gc
 // started directly.
 export const disableHostGitGc = () => {
-  hostGitConfig("gc.auto", "0");
-  hostGitConfig("maintenance.auto", "false");
+  // Whatever the caller's own environment says.
+  hostGitConfig("gc.auto", "0", true);
+  hostGitConfig("maintenance.auto", "false", true);
 };
 
 // Config keys that make the host's git run a program. A sandbox can write `.git/config` at any
@@ -401,7 +406,7 @@ export const assertCommondir = (project: Project, when?: string) => {
  * `.sandcastle/worktrees/`. Those keep their own checks (`rewrittenWorktrees`, `assertWorktreeRecords`).
  */
 const kitRecord = (project: Project, records: string, name: string): boolean => {
-  if (!/^(agent-issue-|sandcastle-)/.test(name)) return false;
+  if (!/^(agent-issue-|sandcastle-)/.test(name) || !lstatSync(join(records, name), { throwIfNoEntry: false })?.isDirectory()) return false;
   try {
     const at = resolve(join(records, name), readFileSync(join(records, name, "gitdir"), "utf8").trim());
     return [...new Set([project.root, realpathSync(project.root)])].some((r) => at.startsWith(join(r, ".sandcastle", "worktrees") + sep));
@@ -421,6 +426,8 @@ const personRecords = (project: Project, common: string): Fingerprint["records"]
   const found: Fingerprint["records"] = {};
   if (!lstatSync(records, { throwIfNoEntry: false })?.isDirectory()) return found;
   for (const name of readdirSync(records).sort()) {
+    // A plain file is no record, and git reads none (Finder leaves a `.DS_Store`).
+    if (lstatSync(join(records, name), { throwIfNoEntry: false })?.isFile()) continue;
     const files = personRecord(project, records, name);
     if (files) found[name] = files;
   }
@@ -511,7 +518,7 @@ const MORE_PROGRAM_KEYS =
 
 // Keys whose values are not shown: they run a program or load more config, and the value is the
 // sandbox's to choose. The others show old and new (a URL's credentials hidden).
-const COMMAND_KEY = new RegExp(`${COMMAND_KEYS}|^(core\\.(fsmonitor|hookspath)|include\\.path|includeif\\..+\\.path|alias\\..+|${MORE_PROGRAM_KEYS})$`, "i");
+const COMMAND_KEY = new RegExp(`${COMMAND_KEYS}|^(core\\.(fsmonitor|hookspath)|include\\.path|includeif\\..+\\.path|alias\\..+|gc\\.recentobjectshook|${MORE_PROGRAM_KEYS})$`, "i");
 
 // Keys whose values are not shown because they carry credentials: an `extraHeader` (an Authorization
 // header), a credential helper's settings, and any key named for a password, token, secret or cookie
@@ -605,7 +612,8 @@ const configChange = (project: Project, before: Fingerprint["config"]["entries"]
 // pins (a value planted in a killed run would be pinned as the run's own, not refused), the other drivers
 // and commands, every `include` key; what a host `git fetch` reads (a person's own next one; Sandcastle's
 // reuse of a kept worktree fetched too, before the kit's patch): a remote's URLs, programs and proxy, URL
-// rewrites, credentials, the protocols allowed, the proxies and the CAs an HTTPS fetch trusts; the signature
+// rewrites, credentials, the protocols allowed, the proxies and the CAs an HTTPS fetch trusts, the cookie file it reads and
+// writes; the command a gc asks which objects to keep; the signature
 // checks, which run `gpg.program`; and every
 // `extensions.*`; and what runs on a person's own later command (`alias.*`, which a repo-local alias overrides the
 // user's with, and `MORE_PROGRAM_KEYS`). Not `branch.*` nor `remote.*.fetch`: a person's own work in another worktree changes
@@ -613,7 +621,7 @@ const configChange = (project: Project, before: Fingerprint["config"]["entries"]
 const PROGRAM_KEYS = new RegExp(
   `${COMMAND_KEYS}|^(filter\\..+|merge\\..+\\.driver|diff\\..+\\.(textconv|command)|core\\.(fsmonitor|hookspath|sshcommand|gitproxy)|include.*` +
     "|remote\\..+\\.(url|pushurl|uploadpack|receivepack|proxy)|url\\..+\\.(insteadof|pushinsteadof)|credential\\..+|protocol\\..+" +
-    `|http\\.(.+\\.)?(proxy|sslcainfo|sslcapath)|merge\\.verifysignatures|log\\.showsignature|extensions\\..+|alias\\..+|${MORE_PROGRAM_KEYS})$`,
+    `|http\\.(.+\\.)?(proxy|sslcainfo|sslcapath|cookiefile|savecookies)|gc\\.recentobjectshook|merge\\.verifysignatures|log\\.showsignature|extensions\\..+|alias\\..+|${MORE_PROGRAM_KEYS})$`,
   "i",
 );
 
@@ -628,7 +636,10 @@ type BaselineRecord = ProgramState & { clean: boolean };
 // every key the version added to the list as added, so the start takes the state again once instead (`readBaseline`).
 // 2: the executable bits (`modes`), and the keys `MORE_PROGRAM_KEYS` and `alias.*` added to the list.
 // 3: `hook.*`, config-defined hooks, added to `MORE_PROGRAM_KEYS`.
-const BASELINE_VERSION = 3;
+// 4: `gc.recentObjectsHook`, `http.cookieFile` and `http.saveCookies`. They are not in `LISTED_SINCE_V1`: after a run that
+// did not end cleanly a start names one it finds, since hardly anyone sets them in a repository and an earlier record
+// could not have held them.
+const BASELINE_VERSION = 4;
 const LISTED_SINCE_V1 = new RegExp(`^(alias\\..+|${MORE_PROGRAM_KEYS})$`, "i");
 
 const baselineFile = (project: Project) => join(project.root, ".sandcastle", ".run", "git-config-baseline.json");
@@ -803,6 +814,26 @@ const differences = (project: Project, was: ProgramState, now: ProgramState) => 
   };
 };
 
+/**
+ * Refuses a start in a repository whose worktree records hold an entry git does not make: a link or a special file, where
+ * git keeps one directory for each worktree. No flag accepts it, since no tool of a person's makes one. A plain file
+ * (Finder's `.DS_Store`) is let through.
+ */
+const assertRecordEntries = (project: Project) => {
+  const records = join(commonDir(project.root), "worktrees");
+  const odd = (path: string) => {
+    const at = lstatSync(path, { throwIfNoEntry: false });
+    return !!at && !at.isDirectory() && !at.isFile();
+  };
+  const found = odd(records) ? [records] : existsSync(records) ? readdirSync(records).map((name) => join(records, name)).filter(odd) : [];
+  if (!found.length) return;
+  const shown = found.map((path) => relative(realpathSync(project.root), path) || path);
+  throw new OperatorError(
+    `NOT STARTED: ${shown.map(clean).join(", ")} ${found.length === 1 ? "is" : "are"} not a directory, which is all git keeps there: a sandbox of an earlier run may have made ${found.length === 1 ? "it" : "them"}. ` +
+      `Before any other git command in this repository, a commit or a fetch included, remove ${found.length === 1 ? "it" : "each"} with ${found.map((path) => `\`rm ${shq(clean(path))}\``).join(", ")} (no trailing slash), then start again.`,
+  );
+};
+
 /** What a start reads of the baseline: the state to record, and the lines for the changes it took as the person's own. */
 export type GitConfigStart = ProgramState & { took: string[]; retaken: boolean };
 
@@ -818,6 +849,7 @@ export type GitConfigStart = ProgramState & { took: string[]; retaken: boolean }
  * have written it. Writes nothing: `recordGitConfigStart` does, once the run holds its lock. Returns the state it read.
  */
 export const assertGitConfigBaseline = (project: Project, command: string, accept = false): GitConfigStart => {
+  assertRecordEntries(project);
   const now = programState(project);
   const { record: recorded, older, olderRecord } = readBaseline(project);
   // An earlier version's record after a clean end is not compared (it lacks what this version records, so every key
@@ -1264,7 +1296,7 @@ export const assertGitUnchanged = (project: Project, before: Fingerprint, when: 
 // `.git`: the worktree's `.git` file names its record, `<common>/worktrees/<name>`, and the record's `commondir` names
 // the directory whose config git reads (and `config.worktree` beside it, under `extensions.worktreeConfig`). The
 // sandbox can write all three, and the host runs git in that worktree: Sandcastle's close (`git status`, then
-// `git worktree remove`), Sandcastle's reuse of a kept worktree as the next sandbox opens (`git status`; its `git fetch` and
+// the worktree's removal), Sandcastle's reuse of a kept worktree as the next sandbox opens (`git status`; its `git fetch` and
 // `git merge --ff-only` are patched out, #711), and the pipeline's cut of a stale branch in a kept worktree. A record
 // that names another common directory, or carries a `config.worktree`, has that git read config no check has seen, and
 // a filter there runs on the host, past the pins. A kept worktree can be an earlier run's, whose change a fingerprint
@@ -1510,20 +1542,6 @@ export const addWorktree = async (project: Project, branch: string, limitMs = wo
 };
 
 /**
- * `git worktree prune` in the project: drops the record of a worktree whose directory is gone, so the add that follows
- * does not take it for a worktree that exists. Git never prunes a locked worktree, so every live sandbox's record
- * stays (`src/worktree-lock.ts`). It writes `.git/worktrees/`, so it runs inside the host-git mutex. A failure is
- * ignored: the add that follows says what is wrong with the repository.
- */
-export const pruneWorktrees = (project: Project): void => {
-  try {
-    sh("git", ["worktree", "prune"], project.root);
-  } catch {
-    /* the add says what is wrong */
-  }
-};
-
-/**
  * Opens a sandbox (Sandcastle's `createSandbox`, passed as `open`) and, when the open fails, removes what it left. A
  * start that runs out of time (a loaded machine) throws with no handle to close: the container keeps running, the
  * worktree stays locked by the worktree hook (so Sandcastle's own clean-up of it fails) and the branch stays. Nothing
@@ -1536,33 +1554,32 @@ export const pruneWorktrees = (project: Project): void => {
  * another sandbox planted since would run there. Never throws from the clean-up: the open's own error is the one the caller sees, a container-start timeout as an `OperatorError` that names the cause and the fix.
  *
  * `exclusive` is the run's host git mutex (`HostGit.exclusive`; a caller with no other host git at the same moment
- * passes none). The prune of worktree records (`pruneWorktrees`, which Sandcastle's `createSandbox` ran outside the
+ * passes none). The prune of worktree records (`pruneWorktreeRecords`, which Sandcastle's `createSandbox` ran outside the
  * mutex until the pnpm patch of #711 dropped it), the read of the worktrees there already are and the worktree add run
- * inside it in that order, as do the clean-up's `git worktree remove` and `git branch -D`, so no landing's ref write
+ * inside it in that order, as do the clean-up's `removeWorktree` and `git branch -D`, so no landing's ref write
  * meets them; the container start does not, or a landing would wait behind a start of up to 120 s. The read comes
  * after the prune, so a record the prune cleared (a worktree whose directory a person removed) and the add then
  * re-creates is the open's own, and a failed open removes it. A directory under `.sandcastle/worktrees/` that git
  * does not list is left where it is: the orphan sweep Sandcastle ran beside its prune is gone.
  */
 export const openOrAbandon = async <T>(project: Project, branch: string, open: () => Promise<T>, exclusive: Exclusive = (fn) => Promise.resolve().then(fn)): Promise<T> => {
-  let before: string[] = [];
+  // Undefined until git has listed them: a worktree not known to be this open's own is never removed.
+  let before: string[] | undefined;
   try {
     await exclusive(async () => {
-      pruneWorktrees(project);
+      pruneWorktreeRecords(project.root);
       try {
         before = worktreesOf(project, branch);
       } catch {
         /* the add will say what is wrong with the repository */
       }
       await addWorktree(project, branch);
+      const here = worktreesOf(project, branch);
       // A scratch worktree is the run's own from here: the exit removes it if a stop leaves it (`removeOwnScratchOnExit`).
-      if (branch.startsWith("sandcastle/")) {
-        try {
-          for (const path of worktreesOf(project, branch)) if (!before.includes(path)) recordScratchWorktree(path);
-        } catch {
-          /* the exit then leaves it for `sandcastle clean` */
-        }
-      }
+      if (branch.startsWith("sandcastle/")) for (const path of here) if (before && !before.includes(path)) recordScratchWorktree(path);
+      // Locked before Sandcastle has it: its own clean-up of an open that fails removes a worktree that is not locked, a
+      // reused one with uncommitted work too.
+      for (const path of here) lockWorktree(path, project.root);
     });
     return await open();
   } catch (error) {
@@ -1570,9 +1587,9 @@ export const openOrAbandon = async <T>(project: Project, branch: string, open: (
       await exclusive(() => {
         for (const path of worktreesOf(project, branch)) {
           removeSandboxContainer(path);
-          if (before.includes(path) || worktreeRefusal(project)(path)) continue;
+          if (!before || before.includes(path) || worktreeRefusal(project)(path)) continue;
           unlockWorktree(path, project.root);
-          sh("git", ["worktree", "remove", "--force", path], project.root);
+          removeWorktree(project.root, path);
           if (branch.startsWith("sandcastle/")) sh("git", ["branch", "-D", branch], project.root);
         }
       });
