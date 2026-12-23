@@ -15,6 +15,10 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   a project: `pnpm install` in the kit, which `/sandcastle update` runs, brings it in. A project's
   first run on it gates the base again, since a green record belongs to the engine that made it.
   (#1062)
+- **The start baseline watches three more git keys** (`gc.recentObjectsHook`, `http.cookieFile` and
+  `http.saveCookies`), so each project's first start takes its record again and prints a line saying
+  so. After a run that was killed it compares instead, and refuses if it finds one of them: remove
+  it unless it is yours, or pass `--accept-git-config`. (#1065)
 
 ### Security
 
@@ -24,6 +28,10 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   kit's reach, the clean-up of a sandbox's worktree at its close; the kit already switched off what
   the other two that name something it uses depend on, and the last three are for sandboxes it does
   not use. (#1062)
+- **The kit's own git on your machine has the same hardening.** `run`, `land`, `gates` and `clean`
+  delete a sandbox's worktree and git's record of it the way Sandcastle 0.20.0 does, start no git
+  maintenance, and refuse to start on worktree records git did not make. [Safety
+  model](docs/safety.md) says what this covers, and what it does not. (#1065)
 
 ### Fixed
 
@@ -35,6 +43,11 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   next start still stops one that was left behind. (Sandcastle 0.20.0, #1062)
 - **A base branch with a character the shell reads (`release/qa&ops`) works in the prompts' git
   commands.** (Sandcastle 0.20.0, #1062)
+- **A `.DS_Store` in `.git/worktrees/` no longer stops every start with a raw `ENOTDIR` error.**
+  Finder leaves one when you open the folder. (#1065)
+- **Uncommitted work in a kept worktree survives two rare failed opens**: one where git could not
+  list the worktrees first, and one where the kit's worktree hook failed. The worktree could be
+  removed with the open's own leftovers. (#1065)
 - **A live run is no longer read as ended when `ps` fails once.** Under load a `ps` can fail on its
   own (a fork refused), and the kit then read the run as dead: `sandcastle wait` returned,
   `stop` and `pause` said no run was live, `report` called it killed and its Herdr tab was told it

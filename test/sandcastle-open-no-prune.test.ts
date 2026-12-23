@@ -1,6 +1,6 @@
 // Sandcastle's `createSandbox` runs a host worktree prune and an orphan-directory sweep before it creates a sandbox,
 // outside the host-git mutex. The pnpm patch (patches/, `patchedDependencies` in pnpm-workspace.yaml) removes the call:
-// the kit prunes itself, inside the mutex (`pruneWorktrees` in src/guard.ts). This reads the installed dist, so an
+// the kit prunes itself, inside the mutex (`pruneWorktreeRecords`, src/worktree-removal.ts). This reads the installed dist, so an
 // upgrade that drops the patch fails here.
 //
 //   pnpm test:file test/sandcastle-open-no-prune.test.ts

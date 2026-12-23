@@ -168,7 +168,7 @@ import { loadProject, type Project } from "./config.ts";
 import { livePid, pauseRun, recordedExitCode, resumeRun, startDetached, stopRun, waitForRun } from "./detach.ts";
 import { landTicket, sandboxOpener } from "./land.ts";
 import { assertBaseHasCommit, hooksThatRanClean, requireGreenBase } from "./gates.ts";
-import { assertGitConfigBaseline, assertGitUnchanged, disableHostGitHooks, gitFingerprint, holdAndReap, lockRun, pinHostGitConfig, recordGitConfigEnd, recordGitConfigStart, replaceRefsWarning, tookLines, worktreeRefusal, protectedForTicket, protectedWarning, pruneBackup } from "./guard.ts";
+import { assertGitConfigBaseline, assertGitUnchanged, disableHostGitGc, disableHostGitHooks, gitFingerprint, holdAndReap, lockRun, pinHostGitConfig, recordGitConfigEnd, recordGitConfigStart, replaceRefsWarning, tookLines, worktreeRefusal, protectedForTicket, protectedWarning, pruneBackup } from "./guard.ts";
 import { apply as leanApply, checkHooks, measure as leanMeasure, plan as leanPlan, report as leanReport, reportHookCheck, writePlan } from "./lean.ts";
 import { lintQueue } from "./lint.ts";
 import { limit, parseCapArgs, setCap, standing, standingLine } from "./pool.ts";
@@ -240,6 +240,8 @@ const clock = (seconds: number) => new Date(seconds * 1000).toTimeString().slice
 // A refusal the operator acts on is a message, not a crash: no stack trace. Anything else is a
 // kit bug and keeps its stack.
 try {
+  // The kit's own git starts no maintenance in any command: it would run beside the sandboxes, on their say.
+  disableHostGitGc();
   if (!["help", "--help", "-h", "--version", ...COMMANDS].includes(command)) {
     const near = nearest(command, COMMANDS.filter((c) => c !== "lean-apply"));
     throw new OperatorError(`Unknown command "${command}".${near ? ` Did you mean \`sandcastle ${near}\`?` : ""} Run \`sandcastle help\` for the list.`);

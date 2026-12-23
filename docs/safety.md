@@ -117,11 +117,12 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
     `include*` key;
   - what your own later git command runs: every `alias.*` (a repo-local alias overrides yours),
     `pager.*`, `difftool.*.cmd`, `mergetool.*.cmd`, `submodule.*.update`, `interactive.diffFilter`,
-    `gpg.ssh.defaultKeyCommand`, `core.alternateRefsCommand` and `lfs.*`;
+    `gpg.ssh.defaultKeyCommand`, `core.alternateRefsCommand`, `gc.recentObjectsHook` and `lfs.*`;
   - what a `git fetch` reads there (your own next fetch runs it on your machine): `remote.*.url`,
     `.pushurl`, `.uploadpack`, `.receivepack` and `.proxy`, `url.*.insteadOf` and `.pushInsteadOf`,
     every `credential.*` and `protocol.*` key, and
-    `http.proxy`, `http.sslCAInfo` and `http.sslCAPath`, with or without a URL;
+    `http.proxy`, `http.sslCAInfo`, `http.sslCAPath`, `http.cookieFile` and `http.saveCookies`,
+    with or without a URL;
   - `merge.verifySignatures` and `log.showSignature`, which run the signing program, and every
     `extensions.*` key;
   - the hash of `.git/info/attributes`, and of every file under `.git/hooks/` (the kit's git
@@ -157,12 +158,16 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   After an unclean end (killed, stopped) every change is refused, as before.
   Each refusal says whether the last run ended cleanly, and marks a change that looks like your own
   tooling (`looks like your own tooling: ...`) apart from the rest.
+  A start also refuses, with no flag to accept it, a repository where `.git/worktrees`, or an entry
+  directly in it, is a link or a special file: git keeps only directories there. It names the entry
+  and the `rm` that removes it; do that before any other git command in the repository.
   With no record - the first run under this kit - the first of those four commands to start records
   and goes on, `sandcastle gates` included.
   The same for a record an earlier kit version left (the record is versioned): the first start after
   an update takes the present state again, once, and prints a line saying so, rather than naming
   every alias or pager key as added - unless that earlier run did not end cleanly: then what the
-  older record holds is compared as usual (the keys it never listed left out), since a sandbox may
+  older record holds is compared as usual (the keys it never listed left out, but for
+  `gc.recentObjectsHook` and the two cookie keys, which are named if present), since a sandbox may
   have written the difference.
   A run killed with all of it unchanged starts again with no question.
   With `worktree.useRelativePaths` on, git writes `extensions.relativeWorktrees` the first time it
@@ -263,6 +268,15 @@ sockets (`NET_RAW` dropped). The container is the boundary, and the kit narrows 
   What remains is the time between that check and Sandcastle's own git call, while it removes the
   stopped container: another sandbox still running could write `.git` then, as it could in the
   milliseconds a landing leaves between its last check and the fast-forward of your base branch.
+- 🧹 **Clean-up on your machine.** The kit deletes a sandbox's worktree, and git's record of it, as
+  Sandcastle does: moved aside first into `.sandcastle/worktrees/`, which no sandbox mounts, and then
+  deleted there, never through a link.
+  A worktree whose `.git` file and record do not name each other, or whose `.git` is on another
+  volume, is left as it is; `sandcastle clean` says why.
+  The kit's own git, in every command, starts no maintenance.
+  **Git you run by hand is outside this**: during a run, or after one that was killed, start with
+  `sandcastle clean` (or any command that makes the start check above) before you commit, merge or
+  fetch in the project.
 - 🗄️ **Agent branches checked and backed up.** A container can delete a branch no live sandbox
   holds, and a `gc` there removes its commits for good.
   The same check also covers each ticket's `agent/issue-*` branch: when a pipeline ends with
