@@ -1437,7 +1437,7 @@ const worktreesOf = (project: Project, branch: string): string[] => {
 /** Runs host git one at a time with the run's other host git writes (`HostGit.exclusive`). */
 export type Exclusive = <T>(fn: () => T | Promise<T>) => Promise<T>;
 
-/** Sandcastle's own limit on making a sandbox's worktree (`WORKTREE_TIMEOUT_MS`), which the kit's add now meets in its place. */
+/** Sandcastle's own default limit on making a sandbox's worktree (`timeouts.worktreeCreationMs`), which the kit's add now meets in its place. */
 const WORKTREE_ADD_MS = 30_000;
 let worktreeAddMs = WORKTREE_ADD_MS;
 

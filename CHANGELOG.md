@@ -11,14 +11,30 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ### Upgrading
 
-- **A `gateEnv` or `agentEnv` that names a variable the dynamic loader reads (`LD_*`, `DYLD_*`) is
-  now refused when the config loads.** Since Sandcastle 0.19.0 a sandbox's variables reach `docker
-  run` through the Docker CLI's own environment on your machine, so a library path meant for the
-  image would also apply to the CLI. Set such a variable with `ENV` in the project's Dockerfile.
-  (#1055)
+- **Built on Sandcastle 0.20.0** (from 0.19.0), with the kit's patch remade for it. Nothing to do in
+  a project: `pnpm install` in the kit, which `/sandcastle update` runs, brings it in. A project's
+  first run on it gates the base again, since a green record belongs to the engine that made it.
+  (#1062)
+
+### Security
+
+- **Sandcastle 0.20.0 fixes cases where a sandboxed agent could make Sandcastle run a program, or
+  change or delete files, on your machine.** Its [release
+  notes](https://github.com/mattpocock/sandcastle/releases/tag/v0.20.0) name six. One was within the
+  kit's reach, the clean-up of a sandbox's worktree at its close; the kit already switched off what
+  the other two that name something it uses depend on, and the last three are for sandboxes it does
+  not use. (#1062)
 
 ### Fixed
 
+- **A command that ends without reading its input no longer ends the whole run.** An agent CLI or a
+  hook that exited early could close its input while Sandcastle was still writing to it, and the
+  error stopped the kit's own process, with every other ticket in it. (Sandcastle 0.20.0, #1062)
+- **A sandbox no longer outlives a killed run.** Sandcastle now starts a small watcher process beside
+  each container, which removes the container when the run's process is gone, `kill -9` included. The
+  next start still stops one that was left behind. (Sandcastle 0.20.0, #1062)
+- **A base branch with a character the shell reads (`release/qa&ops`) works in the prompts' git
+  commands.** (Sandcastle 0.20.0, #1062)
 - **A live run is no longer read as ended when `ps` fails once.** Under load a `ps` can fail on its
   own (a fork refused), and the kit then read the run as dead: `sandcastle wait` returned,
   `stop` and `pause` said no run was live, `report` called it killed and its Herdr tab was told it
@@ -36,6 +52,11 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ### Changed
 
+- **`sandcastle clean` also removes a worktree whose delete was cut short.** Sandcastle now moves a
+  closed worktree aside (`.sandcastle/worktrees/.closing-...`) before it deletes it, so a Ctrl-C at
+  the wrong moment can leave one that git no longer lists. (#1062)
+- **The 120 s a prompt's shell expression may take is set through Sandcastle's own
+  `timeouts.promptExpansionMs`**, no longer by the kit's patch. (#1063)
 - **Codex's `--output-schema` flag goes through Sandcastle's own `extraArgs` option**, as the
   Claude flags have since 0.29.0. (#877)
 - **Contributing: the Herdr app layout tests skip, saying why, when the app's checker never

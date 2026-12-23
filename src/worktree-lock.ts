@@ -71,8 +71,9 @@ export const unlockAll = () => {
 // race catches a Docker that never answers. Either reads as a red gate (124),
 // never as a pass. The output is returned so a red gate can be repaired.
 // `-k`: a gate that ignores TERM is killed, not left running in the container
-// after its slot is freed. The host race cancels nothing - Sandcastle's exec
-// takes no signal - and only the sandbox's close ends what it started.
+// after its slot is freed. The host race cancels nothing, and only the sandbox's
+// close ends what it started: Sandcastle's exec takes an AbortSignal (0.20.0 on),
+// but cancelling runs a `docker exec` of its own, which the same Docker holds up.
 export const GATE_TIMEOUT_SECONDS = 45 * 60;
 const HOST_GRACE_MS = 5 * 60 * 1000;
 

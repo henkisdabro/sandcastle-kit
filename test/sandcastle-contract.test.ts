@@ -60,7 +60,7 @@ test("the agent provider's env is put on its command as exports (withAgentEnv), 
   assert.match(wrapper, /command: \w+\$?\d* \+ printCommand\.command/, `Sandcastle ${pkg.version}: withAgentEnv no longer puts the exports before the agent's own command`);
   // A key both envs name is refused, so the kit's two lists must stay apart (test/agent-env.test.ts holds that they do).
   assert.match(wrapper, /mergeProviderEnv\(\{[\s\S]*?agentProviderEnv: agent\.env,[\s\S]*?sandboxProviderEnv/, `Sandcastle ${pkg.version}: withAgentEnv no longer checks the agent's env against the sandbox's`);
-  assert.match(index, /const provider = withAgentEnv\(runOptions\.agent, ctx\.sandboxProviderEnv\);/, `Sandcastle ${pkg.version}: a sandbox's run no longer wraps the agent in withAgentEnv`);
+  assert.match(index, /const provider = withAgentEnv\(runOptions\.agent, handleCtx\.sandboxProviderEnv\);/, `Sandcastle ${pkg.version}: a sandbox's run no longer wraps the agent in withAgentEnv`);
 });
 
 test("a ready hook that exits non-zero rejects the open, so the kit's setup hook exits 0 and records its own outcome", () => {
@@ -95,7 +95,8 @@ test("the docker sandbox's exec reports the command's own exit status, and a sig
   // without that line (the engine CLI was killed) the exit is the CLI's code, or 1 for none or 0. A gate that `timeout`
   // kills still reads 124 or 137, and an out-of-memory kill 137.
   const look = "check what reads exec's exit status and stderr - execGate (src/worktree-lock.ts), failingTests and the git-hook probe (src/gates.ts), the setup record (src/sandbox.ts) - then update this test";
-  assert.match(dockerChunk, /shellArgsReportingExit\(command\)/, `Sandcastle ${pkg.version}: docker's exec no longer wraps the command to report its exit; ${look}`);
+  assert.match(dockerChunk, /exec: engineExec\(\{\s*engine: "docker"/, `Sandcastle ${pkg.version}: docker's exec no longer goes through engineExec; ${look}`);
+  assert.match(all, /args\.push\(containerName, \.\.\.shellArgsReportingExit\(command\)\)/, `Sandcastle ${pkg.version}: docker's exec no longer wraps the command to report its exit; ${look}`);
   assert.match(all, /cliCode === null \|\| cliCode === 0 \? 1/, `Sandcastle ${pkg.version} changed how exec reports a command with no exit status; ${look}`);
   assert.match(all, /stderr: stderr\.slice\(0, match\.index\)/, `Sandcastle ${pkg.version} no longer strips its exit line from stderr; ${look}`);
 });

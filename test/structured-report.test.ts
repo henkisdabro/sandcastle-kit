@@ -249,12 +249,12 @@ test("retries exhausted: no result text, so the pass returns the whole raw stdou
   }
 });
 
-test("retries exhausted with a non-zero exit is an agent failure with the raw tail as its cause", async () => {
+test("retries exhausted with a non-zero exit is an agent failure with Claude Code's own words as its cause", async () => {
   const exhausted = line({ type: "result", subtype: "error_max_structured_output_retries", is_error: true, errors: ["Failed after 5 attempts"] });
   const fake = await open([{ steps: [init, said(REPLY), exhausted], exitCode: 1 }]);
   const { agent } = withReport(implAgent());
   try {
-    await assert.rejects(silent(() => passOf(fake, agent)), /claude-code exited with code 1[\s\S]*error_max_structured_output_retries/);
+    await assert.rejects(silent(() => passOf(fake, agent)), /claude-code exited with code 1:\nFailed after 5 attempts/);
   } finally {
     await fake.close();
   }
