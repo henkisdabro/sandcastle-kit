@@ -32,7 +32,7 @@ test("every install line on the site is the README's", () => {
 test("the author credit links back with rel=author, its tracking intact, and no nofollow", () => {
   assert.match(html, /<a href="https:\/\/www\.henriksoderlund\.com\/\?utm_source=sandcastle-kit&amp;utm_medium=referral&amp;utm_campaign=oss-sandcastle-kit&amp;utm_content=footer-author-link" rel="author">/);
   // The fragment comes after the query string, or the tracking is lost.
-  assert.match(html, /expertise\?utm_source=sandcastle-kit&amp;utm_medium=referral&amp;utm_campaign=oss-sandcastle-kit&amp;utm_content=more-work-link#showcase-projects"/);
+  assert.match(html, /builds\?utm_source=sandcastle-kit&amp;utm_medium=referral&amp;utm_campaign=oss-sandcastle-kit&amp;utm_content=more-work-link"/);
   assert.doesNotMatch(html, /nofollow/);
 });
 
